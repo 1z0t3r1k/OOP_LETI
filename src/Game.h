@@ -56,7 +56,8 @@ private:
 
     std::pair<int, int> getRobotPosition(std::size_t robotId) const override;
 
-    bool dealDamage(std::size_t sourceId, int targetX, int targetY, int damage) override;
+    bool dealDamage(std::size_t sourceId, int targetX, int targetY, int damage,
+                    std::unique_ptr<Status> effect = nullptr) override;
 
     bool teleportRobot(std::size_t robotId, int x, int y) override;
 

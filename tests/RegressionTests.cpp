@@ -238,8 +238,11 @@ namespace {
         game.addRobot(2, 1, Team::ENEMY);
         game.addRobot(9, 9, Team::ENEMY);
         game.addRobot(1, 2, Team::PLAYER);
-        check(!game.usePlayerAbility(0, 999, 999), "Heal at full health");
-        check(player.getEnergy() == 50, "Failed heal spent energy");
+        check(game.usePlayerAbility(0, 999, 999), "Heal at full health must create a shield");
+        check(player.getEnergy() == 35 && findStatus(player, StatusType::SHIELD)->getValue() == 20,
+              "Full-health heal shield/cost");
+        player.takeDamage(20); // Consume the shield before checking the original healing scenarios.
+        player.restoreEnergy(15);
         player.takeDamage(50);
         check(game.usePlayerAbility(0, 999, 999), "Self heal incorrectly uses target");
         check(player.getHealth() == 70 && player.getEnergy() == 35, "Heal constants/cost");
@@ -686,6 +689,131 @@ namespace {
         static_cast<AbilityWorld&>(visible).getAbilityCaster(0).addStatus(std::make_unique<Shield>(20));
         check(Renderer().render(visible).find("Shield (20)") != std::string::npos, "Active status rendering");
     }
+
+    void attackStatusEffects() {
+        Game area(10, 10, std::make_unique<AreaAttack>());
+        AbilityWorld& areaWorld = area;
+        area.addRobot(1, 0, Team::ENEMY);
+        area.addRobot(0, 1, Team::PLAYER);
+        area.addRobot(9, 9, Team::ENEMY);
+        areaWorld.getAbilityCaster(1).addStatus(std::make_unique<Overload>());
+        areaWorld.getAbilityCaster(2).addStatus(std::make_unique<Shield>(100));
+        for (int i = 0; i < 3; ++i) {
+            check(area.usePlayerAbility(0, 0, 0), "Area attack with overload failed");
+            check(findStatus(area.getRobotById(2), StatusType::OVERLOAD)->getValue() == 1,
+                  "Area attack missed a shielded ally or stacked overload attempts");
+            if (i < 2) {
+                check(findStatus(area.getRobotById(1), StatusType::OVERLOAD)->getValue() == 1,
+                      "Area attack failed to merge enemy overload");
+            }
+        }
+        check(area.getPlayer().getStatusCount() == 0 && area.getPlayer().getExperience() == 25,
+              "Area attack affected the caster or lost lethal-hit XP");
+        expectThrow<std::out_of_range>([&] { area.getRobotById(1); });
+        check(area.getRobotById(2).getHealth() == 50 &&
+              findStatus(area.getRobotById(2), StatusType::SHIELD)->getValue() == 40,
+              "Area attack changed shield absorption");
+        check(!areaWorld.getAbilityCaster(2).tryUseAbility(), "Area overload did not block one ability attempt");
+
+        Game ranged(10, 10, std::make_unique<RangedAttack>());
+        AbilityWorld& rangedWorld = ranged;
+        ranged.addRobot(2, 1, Team::ENEMY);
+        ranged.addRobot(9, 9, Team::ENEMY);
+        rangedWorld.getAbilityCaster(1).addStatus(std::make_unique<Shield>(40));
+        check(!ranged.usePlayerAbility(0, 3, 3) && ranged.getPlayer().getEnergy() == 50,
+              "Empty ranged target consumed energy");
+        check(ranged.usePlayerAbility(0, 2, 1), "Shielded ranged attack failed");
+        const Status* burning = findStatus(ranged.getRobotById(1), StatusType::BURNING);
+        check(burning && burning->getValue() == GameConstants::RANGED_ATTACK_BURNING_DURATION &&
+              burning->getDamageSource() == ranged.getPlayerId(), "Ranged burning duration or source");
+        check(ranged.getRobotById(1).getHealth() == 50, "Ranged attack bypassed shield");
+        check(ranged.usePlayerAbility(0, 2, 1), "Repeated ranged attack failed");
+        check(findStatus(ranged.getRobotById(1), StatusType::BURNING)->getValue() ==
+              2 * GameConstants::RANGED_ATTACK_BURNING_DURATION, "Ranged burning did not extend duration");
+        ranged.finishTurn();
+        check(ranged.getRobotById(1).getHealth() == 25, "Ranged burning periodic damage");
+        check(ranged.usePlayerAbility(0, 2, 1), "Lethal ranged attack with burning");
+        expectThrow<std::out_of_range>([&] { ranged.getRobotById(1); });
+        check(ranged.getPlayer().getExperience() == 25, "Lethal ranged status changed XP");
+    }
+
+    void overhealShields() {
+        const int startingHealth[] = {50, 80, 95, 100};
+        const int expectedHealth[] = {70, 100, 100, 100};
+        const int expectedShield[] = {0, 0, 15, 20};
+        for (int i = 0; i < 4; ++i) {
+            Game game(10, 10, std::make_unique<Heal>());
+            Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(0);
+            if (startingHealth[i] < 100) player.takeDamage(100 - startingHealth[i]);
+            check(game.usePlayerAbility(0, 999, 999), "Heal with excess calculation failed");
+            const Status* shield = findStatus(player, StatusType::SHIELD);
+            check(player.getHealth() == expectedHealth[i] && player.getEnergy() == 35, "Heal health or energy");
+            check((shield ? shield->getValue() : 0) == expectedShield[i], "Incorrect excess healing shield");
+        }
+
+        Game repeat(10, 10, std::make_unique<Heal>());
+        check(repeat.usePlayerAbility(0, 0, 0) && repeat.usePlayerAbility(0, 0, 0),
+              "Repeated full-health healing failed");
+        check(findStatus(repeat.getPlayer(), StatusType::SHIELD)->getValue() == 40 &&
+              repeat.getPlayer().getEnergy() == 20, "Repeated overheal shield did not stack");
+
+        Game upgraded(10, 10, std::make_unique<Heal>());
+        Robot& player = static_cast<AbilityWorld&>(upgraded).getAbilityCaster(0);
+        player.takeDamage(5);
+        player.getAbility(0).upgrade();
+        check(upgraded.usePlayerAbility(0, 0, 0) &&
+              findStatus(player, StatusType::SHIELD)->getValue() == 25, "Upgraded heal excess shield");
+
+        Game blocked(10, 10, std::make_unique<Heal>());
+        Robot& blockedPlayer = static_cast<AbilityWorld&>(blocked).getAbilityCaster(0);
+        blockedPlayer.addStatus(std::make_unique<Overload>());
+        check(!blocked.usePlayerAbility(0, 0, 0) && blockedPlayer.getStatusCount() == 0 &&
+              blockedPlayer.getEnergy() == 50, "Overload allowed an overheal shield or spent energy");
+        blockedPlayer.spendEnergy(50);
+        check(!blocked.usePlayerAbility(0, 0, 0) && blockedPlayer.getStatusCount() == 0,
+              "Insufficient energy still created a shield");
+
+        Game ally(10, 10);
+        ally.addRobot(1, 2, Team::PLAYER);
+        static_cast<AbilityWorld&>(ally).getAbilityCaster(1).takeDamage(5);
+        ally.processPlayerMove(1, 2);
+        check(ally.getRobotById(1).getHealth() == 50 && ally.getRobotById(1).getStatusCount() == 0,
+              "Ordinary ally healing unexpectedly created a shield");
+    }
+
+    void burningKillAttribution() {
+        Game game(10, 10, std::make_unique<RangedAttack>());
+        AbilityWorld& world = game;
+        Robot& player = world.getAbilityCaster(0);
+        player.gainExperience(75);
+        game.addRobot(2, 1, Team::ENEMY);
+        world.getAbilityCaster(1).takeDamage(15);
+        check(game.usePlayerAbility(0, 2, 1) && game.getRobotById(1).getHealth() == 5, "Delayed kill setup");
+        check(player.getRank() == 1 && player.getExperience() == 75, "Awarded XP before burning death");
+        check(game.finishTurn() == GameStatus::WON, "Burning from ranged attack did not win the game");
+        check(player.getRank() == 2 && player.getExperience() == 0 && game.getPendingRankRewards() == 1,
+              "Delayed burning kill lost player XP or rank reward");
+        check(!game.getField().getRobotAt(2, 1), "Delayed kill left a placement");
+        check(game.learnPlayerAbility(std::make_unique<Heal>()), "Victory rank reward unavailable");
+        check(!game.usePlayerAbility(0, 2, 1) && player.getExperience() == 0, "Delayed kill awarded repeated XP");
+
+        Robot burning(100, 20, 50, 100, Team::ENEMY);
+        burning.addStatus(std::make_unique<Burning>(1, 0));
+        burning.addStatus(std::make_unique<Burning>(2, 7));
+        check(findStatus(burning, StatusType::BURNING)->getValue() == 3 &&
+              findStatus(burning, StatusType::BURNING)->getDamageSource() == 7, "Latest burning source did not win");
+        check(burning.processStatusesAtTurnEnd() == 7, "Burning source was not returned to Game");
+        burning.addStatus(std::make_unique<Burning>(1));
+        check(!burning.processStatusesAtTurnEnd().has_value(), "Environmental reapplication kept an attacker");
+
+        Game defeated(10, 10);
+        defeated.addRobot(9, 9, Team::ENEMY);
+        AbilityWorld& defeatedWorld = defeated;
+        defeatedWorld.getAbilityCaster(0).takeDamage(94);
+        check(defeatedWorld.dealDamage(1, 1, 1, 1, std::make_unique<Burning>(1, 1)), "Enemy burn setup");
+        check(defeated.finishTurn() == GameStatus::LOST && !defeated.getPlayer().isAlive(),
+              "Enemy burning did not resolve player defeat");
+    }
 }
 
 int main() {
@@ -708,6 +836,9 @@ int main() {
         {"cell effects, cloning, removal, re-entry", cellStatusConsumption},
         {"enemy slow, environmental death, victory and defeat", statusDeathsAndEnemyMovement},
         {"cell generation frequencies, occupancy, fog and status UI", generatedCellsAndVisibility},
+        {"AreaAttack overload, RangedAttack burning, shielded and lethal hits", attackStatusEffects},
+        {"overheal shields, full HP, upgrades, energy and overload", overhealShields},
+        {"burning kill XP, rank rewards, source merging and defeat", burningKillAttribution},
         {"numeric limits and rank rules", numericLimitsAndExperience}
     };
     for (const auto& [name, run] : tests) {

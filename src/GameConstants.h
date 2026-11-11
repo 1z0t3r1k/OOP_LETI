@@ -43,6 +43,7 @@ namespace GameConstants {
     constexpr int RANGED_ATTACK_RANGE = 3;
     constexpr int RANGED_ATTACK_ENERGY_COST = 15;
     constexpr int RANGED_ATTACK_UPGRADE_DAMAGE = 10;
+    constexpr int RANGED_ATTACK_BURNING_DURATION = 3;
 
     // Area Attack
     constexpr int AREA_ATTACK_RANGE = 1;

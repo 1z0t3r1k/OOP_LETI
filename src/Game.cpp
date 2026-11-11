@@ -296,11 +296,11 @@ GameStatus Game::finishTurn() {
 
 void Game::processRobotStatuses() {
     for (std::size_t id : getRobotIds()) {
-        getRobot(id).processStatusesAtTurnEnd();
+        auto damageSource = getRobot(id).processStatusesAtTurnEnd();
         if (!getRobot(id).isAlive()) {
             lastEvent = id == playerId ? "You were destroyed by a status." : "A robot was destroyed by a status.";
         }
-        handleRobotDeath(std::nullopt, id);
+        handleRobotDeath(damageSource, id);
         if (status != GameStatus::IN_PROGRESS) {
             return;
         }
@@ -393,7 +393,8 @@ std::pair<int, int> Game::getRobotPosition(std::size_t robotId) const {
     return field.getRobotPosition(robotId);
 }
 
-bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage) {
+bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage,
+                      std::unique_ptr<Status> effect) {
     if (status != GameStatus::IN_PROGRESS || damage <= 0) {
         return false;
     }
@@ -413,6 +414,9 @@ bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage
     Robot& target = getRobot(targetId);
 
     target.takeDamage(damage);
+    if (effect) {
+        target.addStatus(std::move(effect));
+    }
 
     handleRobotDeath(sourceId, targetId);
 

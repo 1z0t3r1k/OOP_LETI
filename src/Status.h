@@ -1,6 +1,8 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+#include <cstddef>
 
 enum class StatusType { SLOW, OVERLOAD, BURNING, SHIELD };
 
@@ -16,5 +18,6 @@ public:
     virtual bool onAbilityAttempt() = 0;
     virtual int absorbDamage(int damage) = 0;
     virtual int onTurnEnd() = 0;
+    virtual std::optional<std::size_t> getDamageSource() const = 0;
     virtual bool isExpired() const = 0;
 };

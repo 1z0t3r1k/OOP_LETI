@@ -42,7 +42,7 @@ public:
     void addStatus(std::unique_ptr<Status> status);
     bool canMove() const;
     bool tryUseAbility();
-    void processStatusesAtTurnEnd();
+    std::optional<std::size_t> processStatusesAtTurnEnd();
     std::size_t getStatusCount() const { return statuses.size(); }
     const Status& getStatus(std::size_t index) const { return *statuses.at(index); }
 

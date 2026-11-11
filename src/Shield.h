@@ -17,5 +17,6 @@ public:
     bool onAbilityAttempt() override { return true; }
     int absorbDamage(int damage) override;
     int onTurnEnd() override { return 0; }
+    std::optional<std::size_t> getDamageSource() const override { return std::nullopt; }
     bool isExpired() const override { return strength == 0; }
 };

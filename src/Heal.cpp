@@ -7,6 +7,7 @@
 #include "AbilityContext.h"
 #include "GameConstants.h"
 #include "Robot.h"
+#include "Shield.h"
 #include <limits>
 #include <stdexcept>
 
@@ -26,11 +27,16 @@ int Heal::getEnergyCost() const {
 bool Heal::apply(AbilityContext& context, int targetX, int targetY) {
     Robot& caster = context.getCaster();
 
-    if (!caster.isAlive() || caster.getHealth() == caster.getMaxHealth()) {
+    if (!caster.isAlive()) {
         return false;
     }
 
+    int missingHealth = caster.getMaxHealth() - caster.getHealth();
+    int extraHealing = healingAmount - missingHealth;
     caster.heal(healingAmount);
+    if (extraHealing > 0) {
+        caster.addStatus(std::make_unique<Shield>(extraHealing));
+    }
     return true;
 }
 

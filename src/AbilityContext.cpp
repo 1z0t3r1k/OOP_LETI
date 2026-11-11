@@ -32,8 +32,8 @@ const Robot* AbilityContext::findTargetAt(int x, int y) const {
     return world.findRobotAt(x, y);
 }
 
-bool AbilityContext::dealDamage(int x, int y, int damage) {
-    return world.dealDamage(casterId, x, y, damage);
+bool AbilityContext::dealDamage(int x, int y, int damage, std::unique_ptr<Status> effect) {
+    return world.dealDamage(casterId, x, y, damage, std::move(effect));
 }
 
 bool AbilityContext::teleportCaster(int x, int y) {

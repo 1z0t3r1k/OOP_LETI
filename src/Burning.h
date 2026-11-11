@@ -5,9 +5,10 @@
 class Burning : public Status {
 private:
     int turnsLeft;
+    std::optional<std::size_t> damageSource;
 
 public:
-    explicit Burning(int duration);
+    explicit Burning(int duration, std::optional<std::size_t> damageSource = std::nullopt);
     StatusType getType() const override { return StatusType::BURNING; }
     const char* getName() const override { return "Burning"; }
     int getValue() const override { return turnsLeft; }
@@ -17,5 +18,6 @@ public:
     bool onAbilityAttempt() override { return true; }
     int absorbDamage(int damage) override { return damage; }
     int onTurnEnd() override;
+    std::optional<std::size_t> getDamageSource() const override { return damageSource; }
     bool isExpired() const override { return turnsLeft == 0; }
 };

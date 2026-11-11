@@ -2,6 +2,7 @@
 
 #include "AbilityContext.h"
 #include "GameConstants.h"
+#include "Overload.h"
 
 #include <cstdlib>
 
@@ -27,7 +28,8 @@ bool AreaAttack::apply(AbilityContext& context, int, int) {
             if (distance == 0 || distance > range) {
                 continue;
             }
-            if (context.dealDamage(x + dx, y + dy, GameConstants::AREA_ATTACK_DAMAGE)) {
+            if (context.dealDamage(x + dx, y + dy, GameConstants::AREA_ATTACK_DAMAGE,
+                                   std::make_unique<Overload>())) {
                 hit = true;
             }
         }

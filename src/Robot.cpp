@@ -187,18 +187,24 @@ bool Robot::tryUseAbility() {
     return allowed;
 }
 
-void Robot::processStatusesAtTurnEnd() {
+std::optional<std::size_t> Robot::processStatusesAtTurnEnd() {
     if (!isAlive()) {
-        return;
+        return std::nullopt;
     }
     int damage = 0;
+    std::optional<std::size_t> damageSource;
     for (auto& status : statuses) {
-        damage += status->onTurnEnd();
+        int statusDamage = status->onTurnEnd();
+        damage += statusDamage;
+        if (statusDamage > 0) {
+            damageSource = status->getDamageSource();
+        }
     }
     removeExpiredStatuses();
     if (damage > 0) {
         takeDamage(damage);
     }
+    return damageSource;
 }
 
 void Robot::removeExpiredStatuses() {

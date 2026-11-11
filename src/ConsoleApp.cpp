@@ -247,6 +247,9 @@ void ConsoleApp::run() {
         }
         if (gameStatus == GameStatus::IN_PROGRESS && game.getMovementPointsLeft() == 0) {
             gameStatus = game.finishTurn();
+            if (!chooseRankRewards(game)) {
+                return;
+            }
         }
 
         if (gameStatus != GameStatus::IN_PROGRESS) {

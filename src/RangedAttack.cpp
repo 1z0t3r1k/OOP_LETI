@@ -6,6 +6,7 @@
 
 #include "AbilityContext.h"
 #include "GameConstants.h"
+#include "Burning.h"
 #include "Robot.h"
 #include <limits>
 #include <stdexcept>
@@ -35,7 +36,9 @@ bool RangedAttack::apply(AbilityContext& context, int targetX, int targetY) {
         return false;
     }
 
-    return context.dealDamage(targetX, targetY, damage);
+    return context.dealDamage(targetX, targetY, damage,
+                              std::make_unique<Burning>(GameConstants::RANGED_ATTACK_BURNING_DURATION,
+                                                        context.getCasterId()));
 }
 
 void RangedAttack::upgrade() {

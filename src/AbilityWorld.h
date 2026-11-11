@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <utility>
+#include "Status.h"
 
 class Robot;
 
@@ -26,7 +27,8 @@ public:
         std::size_t sourceId,
         int targetX,
         int targetY,
-        int damage
+        int damage,
+        std::unique_ptr<Status> effect = nullptr
     ) = 0;
 
     virtual bool teleportRobot(
