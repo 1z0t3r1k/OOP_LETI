@@ -1,0 +1,460 @@
+//
+// Created by user on 11.10.2026.
+//
+
+#include "Game.h"
+
+#include "AbilityContext.h"
+#include "GameConstants.h"
+#include "Heal.h"
+#include "Pathfinder.h"
+#include "Teleport.h"
+
+#include <algorithm>
+#include <limits>
+#include <random>
+#include <stdexcept>
+
+Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
+    : field(width, height),
+      visibilitySystem(field.getWidth(), field.getHeight()),
+      status(GameStatus::IN_PROGRESS),
+      nextRobotId(1),
+      playerId(0),
+      turn(1),
+      movementPointsLeft(0) {
+
+    robots.emplace(playerId, std::make_unique<Robot>(GameConstants::PLAYER_HEALTH, GameConstants::PLAYER_ATTACK,
+                                                     GameConstants::PLAYER_ENERGY, GameConstants::INITIAL_XP_THRESHOLD,
+                                                     Team::PLAYER));
+    if (startingAbility) {
+        getRobot(playerId).addAbility(std::move(startingAbility));
+    }
+
+    field.placeRobot(playerId, 1, 1);
+
+    movementPointsLeft = getPlayer().getSpeed();
+
+    visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
+}
+
+Robot& Game::getRobot(std::size_t robotId) {
+    return *robots.at(robotId);
+}
+
+const Robot& Game::getRobot(std::size_t robotId) const {
+    return *robots.at(robotId);
+}
+
+bool Game::hasLivingEnemies() const {
+    return getEnemiesRemaining() > 0;
+}
+
+void Game::handleRobotDeath(std::size_t killerId, std::size_t victimId) {
+    auto victim = robots.find(victimId);
+    if (victim == robots.end() || victim->second->isAlive()) {
+        return;
+    }
+
+    const bool rewardPlayer =
+        killerId == playerId && killerId != victimId && getRobot(killerId).getTeam() != victim->second->getTeam();
+
+    field.removeRobot(victimId);
+    if (victimId == playerId) {
+        deadPlayer = std::move(victim->second);
+    }
+    robots.erase(victim);
+
+    if (victimId == playerId) {
+        status = GameStatus::LOST;
+    } else if (!hasLivingEnemies()) {
+        status = GameStatus::WON;
+    }
+
+    if (rewardPlayer) {
+        getRobot(killerId).gainExperience(GameConstants::XP_PER_KILL);
+        lastEvent = "Enemy destroyed! +" + std::to_string(GameConstants::XP_PER_KILL) + " XP";
+    }
+}
+
+void Game::addRobot(int x, int y, Team team) {
+    std::size_t robotId = nextRobotId;
+    auto robot = std::make_unique<Robot>(GameConstants::ENEMY_HEALTH, GameConstants::ENEMY_ATTACK,
+                                         GameConstants::ENEMY_ENERGY, GameConstants::INITIAL_XP_THRESHOLD, team);
+    if (team == Team::ENEMY) {
+        static std::mt19937 generator(std::random_device{}());
+        if (std::bernoulli_distribution(0.5)(generator)) {
+            robot->addAbility(std::make_unique<Heal>());
+        } else {
+            robot->addAbility(std::make_unique<Teleport>());
+        }
+    }
+    robots.emplace(robotId, std::move(robot));
+    try {
+        field.placeRobot(robotId, x, y);
+    } catch (...) {
+        robots.erase(robotId);
+        throw;
+    }
+    ++nextRobotId;
+}
+
+MoveResult Game::moveRobot(std::size_t robotId, int newX, int newY) {
+    Robot& robot = getRobot(robotId);
+
+    if (!robot.isAlive()) {
+        throw std::logic_error("Dead robot cannot move");
+    }
+
+    MoveResult result = field.moveRobot(robotId, newX, newY);
+
+    if (result != MoveResult::OCCUPIED) {
+        if (robotId == playerId) {
+            lastEvent = result == MoveResult::MOVED ? "You moved." : "You hit a wall.";
+        }
+
+        return result;
+    }
+
+    std::size_t targetId = field.getRobotAt(newX, newY).value();
+    Robot& target = getRobot(targetId);
+
+    if (robotId == playerId && target.getTeam() != robot.getTeam()) {
+        lastEvent = "You attacked an enemy!";
+    } else if (robotId == playerId && target.getTeam() == robot.getTeam()) {
+        lastEvent = "You healed a friend!";
+    } else if (targetId == playerId && target.getTeam() != robot.getTeam()) {
+        lastEvent = "Enemy attacked you!";
+    } else {
+        lastEvent = "Friend healed you!";
+    }
+
+    if (target.getTeam() == robot.getTeam()) {
+        robot.interactWith(target);
+    } else {
+        dealDamage(robotId, newX, newY, robot.getAttack());
+    }
+
+    return result;
+}
+
+MoveResult Game::movePlayer(int newX, int newY) {
+    return moveRobot(playerId, newX, newY);
+}
+
+void Game::processEnemiesTurn() {
+    std::vector<std::size_t> robotIds;
+    robotIds.reserve(robots.size());
+    for (const auto& [id, robot] : robots) {
+        robotIds.push_back(id);
+    }
+    std::sort(robotIds.begin(), robotIds.end());
+
+    for (std::size_t id : robotIds) {
+        if (status == GameStatus::LOST) {
+            return;
+        }
+        if (robots.find(id) == robots.end()) {
+            continue;
+        }
+        if (id == playerId || !getRobot(id).isAlive()) {
+            continue;
+        }
+
+        int movementPoints = getRobot(id).getSpeed();
+
+        while (movementPoints > 0) {
+            if (status == GameStatus::LOST) {
+                return;
+            }
+
+            auto enemyPosition = field.getRobotPosition(id);
+            auto playerPosition = field.getRobotPosition(playerId);
+
+            auto nextStep = pathfinder.findNextStep(field, enemyPosition, playerPosition);
+
+            if (!nextStep.has_value()) {
+                break;
+            }
+
+            int x = nextStep->first;
+            int y = nextStep->second;
+
+            int cost = field.getMovementCost(x, y);
+
+            if (cost > movementPoints) {
+                break;
+            }
+
+            MoveResult result = moveRobot(id, x, y);
+
+            if (result == MoveResult::BLOCKED) {
+                break;
+            }
+
+            movementPoints -= cost;
+
+            if (result == MoveResult::OCCUPIED) {
+                break;
+            }
+        }
+    }
+}
+
+GameStatus Game::processPlayerMove(int newX, int newY) {
+    if (status != GameStatus::IN_PROGRESS) {
+        throw std::logic_error("Game is already finished");
+    }
+
+    lastEvent.clear();
+
+    if (newX < 0 || newX >= field.getWidth() || newY < 0 || newY >= field.getHeight()) {
+        lastEvent = "You hit the map boundary!";
+        return status;
+    }
+
+    int cellMovementCost = field.getMovementCost(newX, newY);
+
+    if (cellMovementCost > movementPointsLeft) {
+        lastEvent = "Not enough movement points!";
+        return status;
+    }
+
+    MoveResult moveResult = movePlayer(newX, newY);
+    if (moveResult == MoveResult::BLOCKED) {
+        lastEvent = "You hit the wall!";
+        return status;
+    }
+
+    movementPointsLeft -= cellMovementCost;
+
+    if (moveResult == MoveResult::MOVED) {
+        visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
+    }
+
+    if (!hasLivingEnemies()) {
+        status = GameStatus::WON;
+        return status;
+    }
+
+    return status;
+}
+
+GameStatus Game::finishTurn() {
+    if (status != GameStatus::IN_PROGRESS) {
+        throw std::logic_error("Game is already finished");
+    }
+
+    processEnemiesTurn();
+
+    if (status == GameStatus::LOST) {
+        return status;
+    }
+
+    spawnEnemies();
+
+    for (auto& [id, robot] : robots) {
+        robot->restoreEnergy(GameConstants::ENERGY_RESTORE);
+    }
+
+    turn++;
+
+    movementPointsLeft = getPlayer().getSpeed();
+
+    return status;
+}
+
+int Game::getEnemiesRemaining() const {
+    int count = 0;
+
+    // Preserve the existing rule: all living non-player robots count, including allies.
+    for (const auto& [id, robot] : robots) {
+        if (id != playerId && robot->isAlive()) {
+            count++;
+        }
+    }
+
+    return count;
+}
+
+void Game::makeBarrier(int x, int y) {
+    field.setWalkable(x, y, false);
+}
+
+void Game::addFactory(int x, int y, int spawnPeriod) {
+    RobotFactory factory(spawnPeriod);
+
+    factories.push_back(factory);
+    try {
+        field.placeFactory(x, y);
+    } catch (...) {
+        factories.pop_back();
+        throw;
+    }
+}
+
+bool Game::isFactoryAt(int x, int y) const {
+    return field.isFactoryAt(x, y);
+}
+
+void Game::spawnEnemies() {
+    for (std::size_t factoryId = 0; factoryId < factories.size(); ++factoryId) {
+        const RobotFactory& factory = factories[factoryId];
+
+        if (!factory.shouldSpawn(turn)) {
+            continue;
+        }
+
+        auto [x, y] = field.getFactoryPosition(factoryId);
+
+        int positions[8][2] = {{x - 1, y}, {x - 1, y + 1}, {x + 2, y}, {x + 2, y + 1},
+                               {x, y - 1}, {x + 1, y - 1}, {x, y + 2}, {x + 1, y + 2}};
+
+        for (const auto& position : positions) {
+            int spawnX = position[0];
+            int spawnY = position[1];
+
+            if (spawnX < 0 || spawnX >= field.getWidth() || spawnY < 0 || spawnY >= field.getHeight()) {
+                continue;
+            }
+
+            if (!field.isWalkable(spawnX, spawnY) || field.getRobotAt(spawnX, spawnY).has_value()) {
+                continue;
+            }
+
+            addRobot(spawnX, spawnY, Team::ENEMY);
+            lastEvent = "Factory spawned an enemy!";
+            break;
+        }
+    }
+}
+
+Robot& Game::getAbilityCaster(std::size_t robotId) {
+    return getRobot(robotId);
+}
+
+const Robot* Game::findRobotAt(int x, int y) const {
+    if (x < 0 || x >= field.getWidth() || y < 0 || y >= field.getHeight()) {
+        return nullptr;
+    }
+
+    auto robotId = field.getRobotAt(x, y);
+
+    if (!robotId.has_value()) {
+        return nullptr;
+    }
+
+    return &getRobot(*robotId);
+}
+
+std::pair<int, int> Game::getRobotPosition(std::size_t robotId) const {
+    return field.getRobotPosition(robotId);
+}
+
+bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage) {
+    if (status != GameStatus::IN_PROGRESS || damage <= 0) {
+        return false;
+    }
+
+    Robot& source = getRobot(sourceId);
+
+    if (!source.isAlive()) {
+        return false;
+    }
+
+    if (findRobotAt(targetX, targetY) == nullptr) {
+        return false;
+    }
+
+    std::size_t targetId = field.getRobotAt(targetX, targetY).value();
+
+    Robot& target = getRobot(targetId);
+
+    target.takeDamage(damage);
+
+    handleRobotDeath(sourceId, targetId);
+
+    return true;
+}
+
+bool Game::teleportRobot(std::size_t robotId, int x, int y) {
+    if (status != GameStatus::IN_PROGRESS) {
+        return false;
+    }
+
+    Robot& robot = getRobot(robotId);
+
+    if (!robot.isAlive()) {
+        return false;
+    }
+
+    if (!field.teleportRobot(robotId, x, y)) {
+        return false;
+    }
+
+    if (robotId == playerId) {
+        visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
+    }
+
+    return true;
+}
+
+bool Game::usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY) {
+    if (status != GameStatus::IN_PROGRESS) {
+        return false;
+    }
+
+    lastEvent.clear();
+    if (!useAbility(playerId, abilityIndex, targetX, targetY)) {
+        lastEvent = "Cannot use ability. Check the target and your energy.";
+        return false;
+    }
+    if (lastEvent.empty()) {
+        lastEvent = std::string("Used ") + getPlayer().getAbility(abilityIndex).getName() + ".";
+    }
+    return true;
+}
+
+bool Game::useAbility(std::size_t robotId, std::size_t abilityIndex, int targetX, int targetY) {
+    if (status != GameStatus::IN_PROGRESS) {
+        return false;
+    }
+
+    Robot& caster = getRobot(robotId);
+
+    if (!caster.isAlive() || abilityIndex >= caster.getAbilityCount()) {
+        return false;
+    }
+
+    Ability& ability = caster.getAbility(abilityIndex);
+
+    int cost = ability.getEnergyCost();
+
+    if (cost < 0 || caster.getEnergy() < cost) {
+        return false;
+    }
+
+    AbilityContext context(*this, robotId);
+
+    if (!ability.apply(context, targetX, targetY)) {
+        return false;
+    }
+
+    return caster.spendEnergy(cost);
+}
+
+bool Game::isVisible(int x, int y) const {
+    return visibilitySystem.isVisible(x, y);
+}
+
+bool Game::isDiscovered(int x, int y) const {
+    return visibilitySystem.isDiscovered(x, y);
+}
+
+void Game::makeCellSlow(int x, int y) {
+    field.setMovementCost(x, y, 2);
+}
+
+const Robot& Game::getRobotById(std::size_t robotId) const {
+    return getRobot(robotId);
+}

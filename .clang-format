@@ -1,0 +1,27 @@
+# Robot Arena: shared C++ formatting rules for CLion (Ctrl+Alt+L).
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++20
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+ColumnLimit: 120
+BreakBeforeBraces: Attach
+AccessModifierOffset: -4
+NamespaceIndentation: All
+IndentCaseLabels: true
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: true
+AllowShortFunctionsOnASingleLine: InlineOnly
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+BreakConstructorInitializers: BeforeColon
+PackConstructorInitializers: Never
+MaxEmptyLinesToKeep: 1
+SortIncludes: Never
+InsertNewlineAtEOF: true

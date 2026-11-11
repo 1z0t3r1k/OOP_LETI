@@ -1,0 +1,203 @@
+//
+// Created by user on 10.10.2026.
+//
+
+#include "GameField.h"
+#include <algorithm>
+#include <stdexcept>
+#include <vector>
+#include "GameConstants.h"
+
+#include "Cell.h"
+GameField::GameField(int width, int height)
+    : width(std::clamp(width, GameConstants::MIN_FIELD_SIZE, GameConstants::MAX_FIELD_SIZE)),
+      height(std::clamp(height, GameConstants::MIN_FIELD_SIZE, GameConstants::MAX_FIELD_SIZE)) {
+    cells.assign(this->height, std::vector<Cell>(this->width, Cell(true)));
+}
+
+bool GameField::isInside(int x, int y) const {
+    return x >= 0 && x < width && y >= 0 && y < height;
+}
+
+bool GameField::isWalkable(int x, int y) const {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+
+    return cells[y][x].isWalkable();
+}
+
+std::pair<int, int> GameField::getRobotPosition(std::size_t robotId) const {
+    for (const RobotPlacement& placement : placements) {
+        if (placement.robotId == robotId) {
+            return {placement.x, placement.y};
+        }
+    }
+
+    throw std::out_of_range("Robot is not placed");
+}
+
+std::pair<int, int> GameField::getFactoryPosition(std::size_t factoryId) const {
+    return factoryPositions.at(factoryId);
+}
+
+void GameField::setWalkable(int x, int y, bool walkable) {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+
+    if (!walkable && getRobotAt(x, y).has_value()) {
+        throw std::invalid_argument("Cannot block an occupied cell");
+    }
+
+    cells[y][x].setWalkable(walkable);
+}
+
+void GameField::placeRobot(std::size_t robotId, int x, int y) {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+
+    if (!isWalkable(x, y) || getRobotAt(x, y).has_value()) {
+        throw std::invalid_argument("Cell is unavailable");
+    }
+
+    for (const RobotPlacement& placement : placements) {
+        if (placement.robotId == robotId) {
+            throw std::logic_error("Robot is already placed");
+        }
+    }
+
+    placements.push_back({robotId, x, y});
+}
+
+void GameField::placeFactory(int x, int y) {
+    if (x < 0 || y < 0 || x >= width - 1 || y >= height - 1) {
+        throw std::invalid_argument("Factory is outside the field");
+    }
+
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            int cellX = x + dx;
+            int cellY = y + dy;
+
+            if (!isWalkable(cellX, cellY) || getRobotAt(cellX, cellY).has_value()) {
+                throw std::invalid_argument("Factory position is occupied");
+            }
+        }
+    }
+
+    factoryPositions.push_back({x, y});
+
+    for (int dy = 0; dy < 2; dy++) {
+        for (int dx = 0; dx < 2; dx++) {
+            setWalkable(x + dx, y + dy, false);
+        }
+    }
+}
+
+MoveResult GameField::moveRobot(std::size_t robotId, int newX, int newY) {
+    for (RobotPlacement& placement : placements) {
+        if (placement.robotId != robotId) {
+            continue;
+        }
+
+        if (!isInside(newX, newY)) {
+            return MoveResult::BLOCKED;
+        }
+
+        int distance = std::abs(newX - placement.x) + std::abs(newY - placement.y);
+
+        if (distance != 1) {
+            throw std::invalid_argument("Robot can move only one cell");
+        }
+
+        if (!isWalkable(newX, newY)) {
+            return MoveResult::BLOCKED;
+        }
+
+        if (getRobotAt(newX, newY).has_value()) {
+            return MoveResult::OCCUPIED;
+        }
+
+        placement.x = newX;
+        placement.y = newY;
+
+        return MoveResult::MOVED;
+    }
+
+    throw std::out_of_range("Robot is not placed");
+}
+
+void GameField::removeRobot(std::size_t robotId) {
+    for (std::size_t i = 0; i < placements.size(); i++) {
+        if (placements[i].robotId == robotId) {
+            placements.erase(placements.begin() + i);
+            return;
+        }
+    }
+
+    throw std::out_of_range("Robot is not placed");
+}
+
+std::optional<std::size_t> GameField::getRobotAt(int x, int y) const {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+
+    for (const RobotPlacement& placement : placements) {
+        if (placement.x == x && placement.y == y) {
+            return placement.robotId;
+        }
+    }
+
+    return std::nullopt;
+}
+
+bool GameField::isFactoryAt(int x, int y) const {
+    for (const auto& position : factoryPositions) {
+        int factoryX = position.first;
+        int factoryY = position.second;
+
+        if (x >= factoryX && x < factoryX + 2 && y >= factoryY && y < factoryY + 2) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+int GameField::getMovementCost(int x, int y) const {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Cell is outside the field");
+    }
+
+    return cells[y][x].getMovementCost();
+}
+
+void GameField::setMovementCost(int x, int y, int cost) {
+    if (!isWalkable(x, y)) {
+        throw std::invalid_argument("Cell is not walkable");
+    }
+
+    cells[y][x].setMovementCost(cost);
+}
+
+bool GameField::teleportRobot(std::size_t robotId, int x, int y) {
+    for (RobotPlacement& placement : placements) {
+        if (placement.robotId != robotId) {
+            continue;
+        }
+
+        if (!isInside(x, y) || !isWalkable(x, y) || getRobotAt(x, y).has_value()) {
+            return false;
+        }
+
+        placement.x = x;
+        placement.y = y;
+
+        return true;
+    }
+
+    throw std::out_of_range("Robot is not placed");
+}
