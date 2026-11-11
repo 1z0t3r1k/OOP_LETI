@@ -7,12 +7,24 @@
 #include <stdexcept>
 #include <vector>
 #include "GameConstants.h"
+#include "Burning.h"
+#include "Overload.h"
+#include "Shield.h"
+#include "Slow.h"
+
+#include <random>
 
 #include "Cell.h"
 GameField::GameField(int width, int height)
     : width(std::clamp(width, GameConstants::MIN_FIELD_SIZE, GameConstants::MAX_FIELD_SIZE)),
       height(std::clamp(height, GameConstants::MIN_FIELD_SIZE, GameConstants::MAX_FIELD_SIZE)) {
-    cells.assign(this->height, std::vector<Cell>(this->width, Cell(true)));
+    cells.resize(this->height);
+    for (auto& row : cells) {
+        row.reserve(this->width);
+        for (int x = 0; x < this->width; ++x) {
+            row.emplace_back(true);
+        }
+    }
 }
 
 bool GameField::isInside(int x, int y) const {
@@ -200,4 +212,65 @@ bool GameField::teleportRobot(std::size_t robotId, int x, int y) {
     }
 
     throw std::out_of_range("Robot is not placed");
+}
+
+void GameField::generateStatuses() {
+    static std::mt19937 generator(std::random_device{}());
+    std::uniform_int_distribution<int> chance(0, 99);
+    std::uniform_int_distribution<int> statusChoice(0, 3);
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            Cell& cell = cells[y][x];
+            cell.clearStatuses();
+            if (!cell.isWalkable() || getRobotAt(x, y).has_value()) {
+                continue;
+            }
+            int roll = chance(generator);
+            int count = 0;
+            if (roll >= GameConstants::CELL_NO_STATUS_CHANCE + GameConstants::CELL_ONE_STATUS_CHANCE) {
+                count = 2;
+            } else if (roll >= GameConstants::CELL_NO_STATUS_CHANCE) {
+                count = 1;
+            }
+
+            for (int i = 0; i < count; ++i) {
+                switch (statusChoice(generator)) {
+                    case 0:
+                        cell.addStatus(std::make_unique<Slow>());
+                        break;
+                    case 1:
+                        cell.addStatus(std::make_unique<Overload>());
+                        break;
+                    case 2:
+                        cell.addStatus(std::make_unique<Burning>(GameConstants::CELL_BURNING_DURATION));
+                        break;
+                    case 3:
+                        cell.addStatus(std::make_unique<Shield>(GameConstants::CELL_SHIELD_STRENGTH));
+                        break;
+                }
+            }
+        }
+    }
+}
+
+void GameField::addCellStatus(int x, int y, std::unique_ptr<Status> status) {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+    cells[y][x].addStatus(std::move(status));
+}
+
+std::size_t GameField::getCellStatusCount(int x, int y) const {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+    return cells[y][x].getStatusCount();
+}
+
+void GameField::applyCellStatuses(Robot& robot, int x, int y) {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+    cells[y][x].applyStatuses(robot);
 }

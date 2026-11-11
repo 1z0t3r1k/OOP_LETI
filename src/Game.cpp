@@ -51,14 +51,14 @@ bool Game::hasLivingEnemies() const {
     return getEnemiesRemaining() > 0;
 }
 
-void Game::handleRobotDeath(std::size_t killerId, std::size_t victimId) {
+void Game::handleRobotDeath(std::optional<std::size_t> killerId, std::size_t victimId) {
     auto victim = robots.find(victimId);
     if (victim == robots.end() || victim->second->isAlive()) {
         return;
     }
 
     const bool rewardPlayer =
-        killerId == playerId && killerId != victimId && getRobot(killerId).getTeam() != victim->second->getTeam();
+        killerId == playerId && killerId != victimId && getRobot(*killerId).getTeam() != victim->second->getTeam();
 
     field.removeRobot(victimId);
     if (victimId == playerId) {
@@ -73,7 +73,7 @@ void Game::handleRobotDeath(std::size_t killerId, std::size_t victimId) {
     }
 
     if (rewardPlayer) {
-        getRobot(killerId).gainExperience(GameConstants::XP_PER_KILL);
+        getRobot(*killerId).gainExperience(GameConstants::XP_PER_KILL);
         lastEvent = "Enemy destroyed! +" + std::to_string(GameConstants::XP_PER_KILL) + " XP";
     }
 }
@@ -117,10 +117,16 @@ MoveResult Game::moveRobot(std::size_t robotId, int newX, int newY) {
     if (!robot.isAlive()) {
         throw std::logic_error("Dead robot cannot move");
     }
+    if (!robot.canMove()) {
+        return MoveResult::BLOCKED;
+    }
 
     MoveResult result = field.moveRobot(robotId, newX, newY);
 
     if (result != MoveResult::OCCUPIED) {
+        if (result == MoveResult::MOVED) {
+            field.applyCellStatuses(robot, newX, newY);
+        }
         if (robotId == playerId) {
             lastEvent = result == MoveResult::MOVED ? "You moved." : "You hit a wall.";
         }
@@ -154,15 +160,18 @@ MoveResult Game::movePlayer(int newX, int newY) {
     return moveRobot(playerId, newX, newY);
 }
 
-void Game::processEnemiesTurn() {
+std::vector<std::size_t> Game::getRobotIds() const {
     std::vector<std::size_t> robotIds;
     robotIds.reserve(robots.size());
     for (const auto& [id, robot] : robots) {
         robotIds.push_back(id);
     }
     std::sort(robotIds.begin(), robotIds.end());
+    return robotIds;
+}
 
-    for (std::size_t id : robotIds) {
+void Game::processEnemiesTurn() {
+    for (std::size_t id : getRobotIds()) {
         if (status == GameStatus::LOST) {
             return;
         }
@@ -220,6 +229,10 @@ GameStatus Game::processPlayerMove(int newX, int newY) {
 
     lastEvent.clear();
 
+    if (!getPlayer().canMove()) {
+        lastEvent = "You are slowed and cannot move this turn.";
+        return status;
+    }
     if (newX < 0 || newX >= field.getWidth() || newY < 0 || newY >= field.getHeight()) {
         lastEvent = "You hit the map boundary!";
         return status;
@@ -263,6 +276,11 @@ GameStatus Game::finishTurn() {
         return status;
     }
 
+    processRobotStatuses();
+    if (status != GameStatus::IN_PROGRESS) {
+        return status;
+    }
+
     spawnEnemies();
 
     for (auto& [id, robot] : robots) {
@@ -274,6 +292,19 @@ GameStatus Game::finishTurn() {
     movementPointsLeft = getPlayer().getSpeed();
 
     return status;
+}
+
+void Game::processRobotStatuses() {
+    for (std::size_t id : getRobotIds()) {
+        getRobot(id).processStatusesAtTurnEnd();
+        if (!getRobot(id).isAlive()) {
+            lastEvent = id == playerId ? "You were destroyed by a status." : "A robot was destroyed by a status.";
+        }
+        handleRobotDeath(std::nullopt, id);
+        if (status != GameStatus::IN_PROGRESS) {
+            return;
+        }
+    }
 }
 
 int Game::getEnemiesRemaining() const {
@@ -395,13 +426,14 @@ bool Game::teleportRobot(std::size_t robotId, int x, int y) {
 
     Robot& robot = getRobot(robotId);
 
-    if (!robot.isAlive()) {
+    if (!robot.canMove()) {
         return false;
     }
 
     if (!field.teleportRobot(robotId, x, y)) {
         return false;
     }
+    field.applyCellStatuses(robot, x, y);
 
     if (robotId == playerId) {
         visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
@@ -417,7 +449,9 @@ bool Game::usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY) 
 
     lastEvent.clear();
     if (!useAbility(playerId, abilityIndex, targetX, targetY)) {
-        lastEvent = "Cannot use ability. Check the target and your energy.";
+        if (lastEvent.empty()) {
+            lastEvent = "Cannot use ability. Check the target and your energy.";
+        }
         return false;
     }
 
@@ -476,6 +510,10 @@ bool Game::useAbility(std::size_t robotId, std::size_t abilityIndex, int targetX
     if (!caster.isAlive() || abilityIndex >= caster.getAbilityCount()) {
         return false;
     }
+    if (!caster.tryUseAbility()) {
+        lastEvent = "Overload blocked the ability. The overload has been removed.";
+        return false;
+    }
 
     Ability& ability = caster.getAbility(abilityIndex);
 
@@ -508,4 +546,12 @@ void Game::makeCellSlow(int x, int y) {
 
 const Robot& Game::getRobotById(std::size_t robotId) const {
     return getRobot(robotId);
+}
+
+void Game::generateCellStatuses() {
+    field.generateStatuses();
+}
+
+void Game::addCellStatus(int x, int y, std::unique_ptr<Status> status) {
+    field.addCellStatus(x, y, std::move(status));
 }

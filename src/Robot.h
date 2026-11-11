@@ -1,6 +1,7 @@
 #ifndef LB1_ROBOT_H
 #define LB1_ROBOT_H
 #include "Ability.h"
+#include "Status.h"
 
 #include <memory>
 #include <vector>
@@ -21,6 +22,9 @@ private:
     int speed;
     Team team;
     std::vector<std::unique_ptr<Ability>> abilities;
+    std::vector<std::unique_ptr<Status>> statuses;
+
+    void removeExpiredStatuses();
 
 public:
     Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team);
@@ -35,6 +39,12 @@ public:
 
     void addAbility(std::unique_ptr<Ability> ability);
     bool hasAbility(AbilityType type) const;
+    void addStatus(std::unique_ptr<Status> status);
+    bool canMove() const;
+    bool tryUseAbility();
+    void processStatusesAtTurnEnd();
+    std::size_t getStatusCount() const { return statuses.size(); }
+    const Status& getStatus(std::size_t index) const { return *statuses.at(index); }
 
 
 

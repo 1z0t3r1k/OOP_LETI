@@ -55,4 +55,11 @@ namespace GameConstants {
     constexpr int TELEPORT_ENERGY_COST = 15;
     constexpr int TELEPORT_UPGRADE_ENERGY_REDUCTION = 5;
     constexpr int TELEPORT_MIN_ENERGY_COST = 1;
+
+    // Cell statuses
+    constexpr int BURNING_DAMAGE = 5;
+    constexpr int CELL_BURNING_DURATION = 3;
+    constexpr int CELL_SHIELD_STRENGTH = 20;
+    constexpr int CELL_NO_STATUS_CHANCE = 70;
+    constexpr int CELL_ONE_STATUS_CHANCE = 25;
 } // namespace GameConstants

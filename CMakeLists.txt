@@ -38,6 +38,16 @@ add_executable(lb1 src/main.cpp
         src/AreaAttack.h
         src/Teleport.cpp
         src/Teleport.h
+        src/Status.cpp
+        src/Status.h
+        src/Slow.cpp
+        src/Slow.h
+        src/Overload.cpp
+        src/Overload.h
+        src/Burning.cpp
+        src/Burning.h
+        src/Shield.cpp
+        src/Shield.h
 )
 
 include(CTest)
@@ -59,6 +69,11 @@ if(BUILD_TESTING)
         src/RangedAttack.cpp
         src/AreaAttack.cpp
         src/Teleport.cpp
+        src/Status.cpp
+        src/Slow.cpp
+        src/Overload.cpp
+        src/Burning.cpp
+        src/Shield.cpp
     )
     target_include_directories(robot_arena_tests PRIVATE src)
     add_test(NAME robot_arena_regressions COMMAND robot_arena_tests)

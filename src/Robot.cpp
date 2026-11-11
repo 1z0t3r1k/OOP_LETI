@@ -43,6 +43,10 @@ void Robot::takeDamage(int damage) {
         throw std::invalid_argument("Damage must be positive");
     }
 
+    for (auto& status : statuses) {
+        damage = status->absorbDamage(damage);
+    }
+    removeExpiredStatuses();
     health = std::clamp(health - damage, 0, maxHealth);
 }
 
@@ -139,4 +143,72 @@ bool Robot::spendEnergy(int amount) {
 
     energy -= amount;
     return true;
+}
+
+void Robot::addStatus(std::unique_ptr<Status> status) {
+    if (!status) {
+        throw std::invalid_argument("Status cannot be null");
+    }
+    if (!isAlive() || status->isExpired()) {
+        return;
+    }
+    for (auto& current : statuses) {
+        if (current->getType() == status->getType()) {
+            current->merge(*status);
+            return;
+        }
+    }
+    statuses.push_back(std::move(status));
+}
+
+bool Robot::canMove() const {
+    if (!isAlive()) {
+        return false;
+    }
+    for (const auto& status : statuses) {
+        if (!status->allowsMovement()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Robot::tryUseAbility() {
+    if (!isAlive()) {
+        return false;
+    }
+    bool allowed = true;
+    for (auto& status : statuses) {
+        if (!status->onAbilityAttempt()) {
+            allowed = false;
+        }
+    }
+    removeExpiredStatuses();
+    return allowed;
+}
+
+void Robot::processStatusesAtTurnEnd() {
+    if (!isAlive()) {
+        return;
+    }
+    int damage = 0;
+    for (auto& status : statuses) {
+        damage += status->onTurnEnd();
+    }
+    removeExpiredStatuses();
+    if (damage > 0) {
+        takeDamage(damage);
+    }
+}
+
+void Robot::removeExpiredStatuses() {
+    std::size_t index = 0;
+
+    while (index < statuses.size()) {
+        if (statuses[index]->isExpired()) {
+            statuses.erase(statuses.begin() + index);
+        } else {
+            ++index;
+        }
+    }
 }

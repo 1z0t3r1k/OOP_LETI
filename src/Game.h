@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,8 @@ private:
     MoveResult moveRobot(std::size_t robotId, int newX, int newY);
     bool hasLivingEnemies() const;
     void processEnemiesTurn();
+    std::vector<std::size_t> getRobotIds() const;
+    void processRobotStatuses();
 
     void spawnEnemies();
 
@@ -59,7 +62,7 @@ private:
 
     bool useAbility(std::size_t robotId, std::size_t abilityIndex, int targetX, int targetY);
 
-    void handleRobotDeath(std::size_t killerId, std::size_t victimId);
+    void handleRobotDeath(std::optional<std::size_t> killerId, std::size_t victimId);
 
 public:
     Game(int width, int height, std::unique_ptr<Ability> startingAbility = nullptr);
@@ -99,6 +102,8 @@ public:
     int getPendingRankRewards() const;
     bool learnPlayerAbility(std::unique_ptr<Ability> ability);
     bool upgradePlayerAbility(std::size_t abilityIndex);
+    void generateCellStatuses();
+    void addCellStatus(int x, int y, std::unique_ptr<Status> status);
 };
 
 #endif

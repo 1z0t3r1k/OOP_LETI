@@ -7,7 +7,12 @@
 #include "RangedAttack.h"
 #include "Renderer.h"
 #include "Teleport.h"
+#include "Burning.h"
+#include "Overload.h"
+#include "Shield.h"
+#include "Slow.h"
 
+#include <algorithm>
 #include <climits>
 #include <iostream>
 #include <memory>
@@ -19,6 +24,15 @@
 namespace {
     void check(bool condition, const char* message) {
         if (!condition) throw std::runtime_error(message);
+    }
+
+    const Status* findStatus(const Robot& robot, StatusType type) {
+        for (std::size_t i = 0; i < robot.getStatusCount(); ++i) {
+            if (robot.getStatus(i).getType() == type) {
+                return &robot.getStatus(i);
+            }
+        }
+        return nullptr;
     }
 
     template<class E, class F>
@@ -470,6 +484,208 @@ namespace {
         check(!lost.learnPlayerAbility(std::make_unique<Teleport>()) && !lost.upgradePlayerAbility(0),
               "Defeated player spent rank rewards");
     }
+
+    void statusStackingAndLifetime() {
+        Robot robot(100, 20, 50, 100, Team::PLAYER);
+        robot.addStatus(std::make_unique<Slow>());
+        robot.addStatus(std::make_unique<Slow>());
+        check(robot.getStatusCount() == 1 && findStatus(robot, StatusType::SLOW)->getValue() == 2,
+              "Slow durations were not merged");
+        check(!robot.canMove(), "Slow did not block movement");
+        robot.processStatusesAtTurnEnd();
+        check(!robot.canMove() && findStatus(robot, StatusType::SLOW)->getValue() == 1, "Slow expired too early");
+        robot.processStatusesAtTurnEnd();
+        check(robot.canMove() && robot.getStatusCount() == 0, "Slow did not expire");
+
+        robot.addStatus(std::make_unique<Overload>());
+        robot.addStatus(std::make_unique<Overload>());
+        robot.processStatusesAtTurnEnd();
+        check(robot.getStatusCount() == 1, "Overload stacked or expired at turn end");
+        check(!robot.tryUseAbility() && robot.getStatusCount() == 0, "Overload was not consumed by an attempt");
+        check(robot.tryUseAbility(), "Overload blocked more than one attempt");
+
+        robot.addStatus(std::make_unique<Burning>(2));
+        robot.addStatus(std::make_unique<Burning>(3));
+        check(robot.getStatusCount() == 1 && findStatus(robot, StatusType::BURNING)->getValue() == 5,
+              "Burning duration did not stack");
+        for (int i = 0; i < 5; ++i) robot.processStatusesAtTurnEnd();
+        check(robot.getHealth() == 100 - 5 * GameConstants::BURNING_DAMAGE && robot.getStatusCount() == 0,
+              "Burning damage or lifetime");
+        robot.processStatusesAtTurnEnd();
+        check(robot.getHealth() == 100 - 5 * GameConstants::BURNING_DAMAGE, "Expired burning dealt damage");
+        expectThrow<std::invalid_argument>([&] { robot.addStatus(nullptr); });
+        expectThrow<std::invalid_argument>([] { Burning invalid(0); });
+    }
+
+    void shieldsAndBurning() {
+        Robot robot(100, 20, 50, 100, Team::PLAYER);
+        robot.addStatus(std::make_unique<Shield>(10));
+        robot.addStatus(std::make_unique<Shield>(20));
+        check(robot.getStatusCount() == 1 && findStatus(robot, StatusType::SHIELD)->getValue() == 30,
+              "Shield strengths did not stack");
+        robot.takeDamage(10);
+        check(robot.getHealth() == 100 && findStatus(robot, StatusType::SHIELD)->getValue() == 20,
+              "Shield did not absorb a small hit");
+        robot.takeDamage(25);
+        check(robot.getHealth() == 95 && robot.getStatusCount() == 0, "Shield remainder damage");
+        robot.addStatus(std::make_unique<Shield>(10));
+        robot.takeDamage(10);
+        check(robot.getHealth() == 95 && robot.getStatusCount() == 0, "Exact shield exhaustion");
+
+        for (bool shieldFirst : {false, true}) {
+            Robot burning(100, 20, 50, 100, Team::PLAYER);
+            if (shieldFirst) burning.addStatus(std::make_unique<Shield>(2 * GameConstants::BURNING_DAMAGE));
+            burning.addStatus(std::make_unique<Burning>(3));
+            if (!shieldFirst) burning.addStatus(std::make_unique<Shield>(2 * GameConstants::BURNING_DAMAGE));
+            burning.processStatusesAtTurnEnd();
+            burning.processStatusesAtTurnEnd();
+            check(burning.getHealth() == 100 && findStatus(burning, StatusType::SHIELD) == nullptr,
+                  "Shield did not absorb periodic damage");
+            burning.processStatusesAtTurnEnd();
+            check(burning.getHealth() == 100 - GameConstants::BURNING_DAMAGE && burning.getStatusCount() == 0,
+                  "Burning and shield expiry depended on insertion order");
+        }
+    }
+
+    void statusMovementAndAbilities() {
+        Game slowed(10, 10, std::make_unique<Teleport>());
+        slowed.addRobot(9, 9, Team::ENEMY);
+        slowed.addCellStatus(1, 2, std::make_unique<Slow>(2));
+        check(slowed.usePlayerAbility(0, 1, 2), "Teleport did not enter a status cell");
+        check(!slowed.getPlayer().canMove() && slowed.getField().getCellStatusCount(1, 2) == 0,
+              "Landing did not apply and consume the cell status");
+        int energy = slowed.getPlayer().getEnergy();
+        slowed.processPlayerMove(0, 2);
+        check(slowed.getField().getRobotPosition(0) == std::pair<int, int>{1, 2} &&
+              slowed.getMovementPointsLeft() == GameConstants::PLAYER_SPEED, "Slow allowed movement or charged it");
+        check(!slowed.usePlayerAbility(0, 0, 2) && slowed.getPlayer().getEnergy() == energy,
+              "Slow allowed teleport or charged a failed teleport");
+        slowed.finishTurn();
+        check(!slowed.getPlayer().canMove(), "Stacked slow expired after one turn");
+        slowed.finishTurn();
+        check(slowed.getPlayer().canMove() && slowed.usePlayerAbility(0, 1, 1), "Slow did not expire after two turns");
+
+        Game overload(10, 10, std::make_unique<RangedAttack>());
+        Robot& player = static_cast<AbilityWorld&>(overload).getAbilityCaster(0);
+        overload.addRobot(2, 1, Team::ENEMY);
+        player.addStatus(std::make_unique<Overload>());
+        player.addStatus(std::make_unique<Overload>());
+        check(!overload.usePlayerAbility(99, 2, 1) && player.getStatusCount() == 1, "Invalid slot consumed overload");
+        check(!overload.usePlayerAbility(0, 9, 9) && player.getStatusCount() == 0 && player.getEnergy() == 50,
+              "Overload must consume an attempt before checking target or energy");
+        check(overload.getLastEvent().find("Overload") != std::string::npos, "Overload feedback lost");
+        check(overload.usePlayerAbility(0, 2, 1) && overload.getRobotById(1).getHealth() == 20,
+              "Ability remained blocked after overload");
+        player.addStatus(std::make_unique<Overload>());
+        player.spendEnergy(player.getEnergy());
+        check(!overload.usePlayerAbility(0, 2, 1) && player.getStatusCount() == 0 && player.getEnergy() == 0,
+              "Overload survived a real attempt with insufficient energy");
+
+        Game shield(10, 10, std::make_unique<RangedAttack>());
+        shield.addRobot(2, 1, Team::ENEMY);
+        static_cast<AbilityWorld&>(shield).getAbilityCaster(1).addStatus(std::make_unique<Shield>(40));
+        check(shield.usePlayerAbility(0, 2, 1) && shield.getRobotById(1).getHealth() == 50 &&
+              shield.getPlayer().getEnergy() == 35, "Shielded attack did not count as successful");
+        check(shield.usePlayerAbility(0, 2, 1) && shield.getRobotById(1).getHealth() == 30,
+              "Shield overflow did not reach health through Game");
+    }
+
+    void cellStatusConsumption() {
+        Cell cell(true);
+        cell.addStatus(std::make_unique<Burning>(2));
+        cell.addStatus(std::make_unique<Burning>(3));
+        expectThrow<std::invalid_argument>([&] { cell.addStatus(std::make_unique<Slow>()); });
+        Robot first(100, 20, 50, 100, Team::PLAYER);
+        cell.applyStatuses(first);
+        check(first.getStatusCount() == 1 && findStatus(first, StatusType::BURNING)->getValue() == 5 &&
+              cell.getStatusCount() == 1, "Cell did not apply all effects and remove exactly one");
+        first.processStatusesAtTurnEnd();
+        Robot second(100, 20, 50, 100, Team::ENEMY);
+        cell.applyStatuses(second);
+        int duration = findStatus(second, StatusType::BURNING)->getValue();
+        check((duration == 2 || duration == 3) && cell.getStatusCount() == 0, "Cell effects were shared with a robot");
+        cell.applyStatuses(second);
+        check(findStatus(second, StatusType::BURNING)->getValue() == duration, "Empty cell applied an effect");
+        cell.addStatus(std::make_unique<Shield>(20));
+        cell.setWalkable(false);
+        check(cell.getStatusCount() == 0, "Blocked cell kept effects");
+
+        Game game(10, 10);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.addCellStatus(1, 2, std::make_unique<Slow>());
+        game.addCellStatus(1, 2, std::make_unique<Overload>());
+        game.processPlayerMove(1, 2);
+        check(game.getPlayer().getStatusCount() == 2 && game.getField().getCellStatusCount(1, 2) == 1,
+              "Normal movement did not apply both cell effects");
+        game.finishTurn();
+        game.processPlayerMove(0, 2);
+        game.processPlayerMove(1, 2);
+        check(game.getField().getCellStatusCount(1, 2) == 0, "Re-entry did not consume the remaining cell effect");
+    }
+
+    void statusDeathsAndEnemyMovement() {
+        Game enemy(10, 10);
+        enemy.addRobot(3, 1, Team::ENEMY);
+        enemy.addCellStatus(2, 1, std::make_unique<Slow>());
+        enemy.finishTurn();
+        check(enemy.getField().getRobotPosition(1) == std::pair<int, int>{2, 1} &&
+              enemy.getPlayer().getHealth() == 100, "Enemy ignored slow received during movement");
+        enemy.finishTurn();
+        check(enemy.getPlayer().getHealth() == 90, "Enemy did not resume movement after slow expired");
+
+        Game victory(10, 10);
+        victory.addRobot(3, 1, Team::ENEMY);
+        static_cast<AbilityWorld&>(victory).getAbilityCaster(1).takeDamage(45);
+        victory.addCellStatus(2, 1, std::make_unique<Burning>(1));
+        check(victory.finishTurn() == GameStatus::WON, "Burning did not resolve enemy death and victory");
+        check(!victory.getField().getRobotAt(2, 1) && victory.getPlayer().getExperience() == 0,
+              "Environment death left a placement or granted player XP");
+        expectThrow<std::out_of_range>([&] { victory.getRobotById(1); });
+
+        Game defeat(10, 10);
+        defeat.addRobot(9, 9, Team::ENEMY);
+        Robot& player = static_cast<AbilityWorld&>(defeat).getAbilityCaster(0);
+        player.takeDamage(95);
+        player.addStatus(std::make_unique<Burning>(1));
+        check(defeat.finishTurn() == GameStatus::LOST && !defeat.getPlayer().isAlive(),
+              "Burning did not resolve player defeat");
+        check(!defeat.getField().getRobotAt(1, 1) && Renderer().render(defeat).find("0/100") != std::string::npos,
+              "Burning defeat broke placement or final screen");
+        check(defeat.getTurn() == 1, "Turn advanced after burning defeat");
+    }
+
+    void generatedCellsAndVisibility() {
+        int counts[3] = {};
+        for (int map = 0; map < 40; ++map) {
+            GameField field(30, 30);
+            field.placeRobot(0, 1, 1);
+            field.setWalkable(2, 1, false);
+            field.placeFactory(25, 25);
+            field.generateStatuses();
+            for (int y = 0; y < 30; ++y) {
+                for (int x = 0; x < 30; ++x) {
+                    std::size_t count = field.getCellStatusCount(x, y);
+                    check(count <= 2, "Generated more than two cell effects");
+                    if (!field.isWalkable(x, y) || field.getRobotAt(x, y).has_value()) {
+                        check(count == 0, "Generated effects under a robot or a wall/factory");
+                    } else {
+                        ++counts[count];
+                    }
+                }
+            }
+        }
+        check(counts[0] > counts[1] && counts[1] > counts[2] && counts[2] > 0,
+              "Generated cell frequencies do not decrease with effect count");
+
+        Game visible(10, 10);
+        visible.addCellStatus(1, 2, std::make_unique<Shield>(20));
+        visible.addCellStatus(9, 9, std::make_unique<Burning>(3));
+        std::string screen = Renderer().render(visible);
+        check(std::count(screen.begin(), screen.end(), '*') == 2, "Status cells leaked through fog of war");
+        check(screen.find("STATUSES: None") != std::string::npos, "Empty status list rendering");
+        static_cast<AbilityWorld&>(visible).getAbilityCaster(0).addStatus(std::make_unique<Shield>(20));
+        check(Renderer().render(visible).find("Shield (20)") != std::string::npos, "Active status rendering");
+    }
 }
 
 int main() {
@@ -486,6 +702,12 @@ int main() {
         {"rank rewards, learning, duplicates, multiple ranks", rankRewards},
         {"all four upgrade effects, teleport minimum cost", upgradedAbilityEffects},
         {"rank rewards from combat, victory, defeat", rewardsFromCombat},
+        {"status stacking, duration, overload consumption", statusStackingAndLifetime},
+        {"shield absorption, burning, independent expiry", shieldsAndBurning},
+        {"slow movement, overload attempts, shielded abilities", statusMovementAndAbilities},
+        {"cell effects, cloning, removal, re-entry", cellStatusConsumption},
+        {"enemy slow, environmental death, victory and defeat", statusDeathsAndEnemyMovement},
+        {"cell generation frequencies, occupancy, fog and status UI", generatedCellsAndVisibility},
         {"numeric limits and rank rules", numericLimitsAndExperience}
     };
     for (const auto& [name, run] : tests) {

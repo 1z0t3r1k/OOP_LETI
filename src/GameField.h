@@ -47,6 +47,10 @@ public:
     int getMovementCost(int x, int y) const;
     void setMovementCost(int x, int y, int cost);
     bool teleportRobot(std::size_t robotId, int x, int y);
+    void generateStatuses();
+    void addCellStatus(int x, int y, std::unique_ptr<Status> status);
+    std::size_t getCellStatusCount(int x, int y) const;
+    void applyCellStatuses(Robot& robot, int x, int y);
 };
 
 #endif

@@ -57,7 +57,11 @@ std::string Renderer::render(const Game &game) const {
             auto robotId = field.getRobotAt(x, y);
 
             if (!robotId.has_value()) {
-                result += field.getMovementCost(x, y) > 1 ? '~' : '.';
+                if (field.getCellStatusCount(x, y) > 0) {
+                    result += '*';
+                } else {
+                    result += field.getMovementCost(x, y) > 1 ? '~' : '.';
+                }
             } else if (robotId.value() == game.getPlayerId() ||
                        game.getRobotById(robotId.value()).getTeam() == Team::PLAYER) {
                 result += 'P';
@@ -94,6 +98,15 @@ std::string Renderer::render(const Game &game) const {
               "\n";
 
     result += " ENEMIES LEFT: " + std::to_string(game.getEnemiesRemaining()) + "\n";
+    result += " STATUSES:";
+    if (player.getStatusCount() == 0) {
+        result += " None";
+    }
+    for (std::size_t i = 0; i < player.getStatusCount(); ++i) {
+        const Status& effect = player.getStatus(i);
+        result += " " + std::string(effect.getName()) + " (" + std::to_string(effect.getValue()) + ")";
+    }
+    result += "\n * - Cell with statuses\n";
 
     result += "================================\n";
 

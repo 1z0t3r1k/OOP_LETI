@@ -5,11 +5,17 @@
 #ifndef LB1_CELL_H
 #define LB1_CELL_H
 
+#include "Status.h"
+
+#include <vector>
+
+class Robot;
 
 class Cell {
 private:
     bool walkable;
     int movementCost = 1;
+    std::vector<std::unique_ptr<Status>> statuses;
 
 public:
     Cell(bool walkable);
@@ -19,6 +25,10 @@ public:
     void setWalkable(bool walkable);
     int getMovementCost() const { return movementCost; };
     void setMovementCost(int cost);
+    void addStatus(std::unique_ptr<Status> status);
+    void clearStatuses() { statuses.clear(); }
+    std::size_t getStatusCount() const { return statuses.size(); }
+    void applyStatuses(Robot& robot);
 };
 
 

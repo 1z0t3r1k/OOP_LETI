@@ -170,6 +170,7 @@ void ConsoleApp::run() {
 
     // Фабрика роботов
     game.addFactory(width - 2, height - 2, 3);
+    game.generateCellStatuses();
 
     //
 
