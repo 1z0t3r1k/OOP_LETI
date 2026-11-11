@@ -1,0 +1,21 @@
+#pragma once
+
+#include "Status.h"
+
+class Slow : public Status {
+private:
+    int turnsLeft;
+
+public:
+    explicit Slow(int duration = 1);
+    StatusType getType() const override { return StatusType::SLOW; }
+    const char* getName() const override { return "Slow"; }
+    int getValue() const override { return turnsLeft; }
+    std::unique_ptr<Status> clone() const override;
+    void merge(const Status& other) override;
+    bool allowsMovement() const override { return turnsLeft == 0; }
+    bool onAbilityAttempt() override { return true; }
+    int absorbDamage(int damage) override { return damage; }
+    int onTurnEnd() override;
+    bool isExpired() const override { return turnsLeft == 0; }
+};

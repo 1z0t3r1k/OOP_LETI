@@ -1,0 +1,21 @@
+#pragma once
+
+#include "Status.h"
+
+class Shield : public Status {
+private:
+    int strength;
+
+public:
+    explicit Shield(int strength);
+    StatusType getType() const override { return StatusType::SHIELD; }
+    const char* getName() const override { return "Shield"; }
+    int getValue() const override { return strength; }
+    std::unique_ptr<Status> clone() const override;
+    void merge(const Status& other) override;
+    bool allowsMovement() const override { return true; }
+    bool onAbilityAttempt() override { return true; }
+    int absorbDamage(int damage) override;
+    int onTurnEnd() override { return 0; }
+    bool isExpired() const override { return strength == 0; }
+};

@@ -1,0 +1,20 @@
+#pragma once
+
+#include <memory>
+
+enum class StatusType { SLOW, OVERLOAD, BURNING, SHIELD };
+
+class Status {
+public:
+    virtual ~Status() = 0;
+    virtual StatusType getType() const = 0;
+    virtual const char* getName() const = 0;
+    virtual int getValue() const = 0;
+    virtual std::unique_ptr<Status> clone() const = 0;
+    virtual void merge(const Status& other) = 0;
+    virtual bool allowsMovement() const = 0;
+    virtual bool onAbilityAttempt() = 0;
+    virtual int absorbDamage(int damage) = 0;
+    virtual int onTurnEnd() = 0;
+    virtual bool isExpired() const = 0;
+};

@@ -1,0 +1,20 @@
+#pragma once
+
+#include "Status.h"
+
+class Overload : public Status {
+private:
+    bool active = true;
+
+public:
+    StatusType getType() const override { return StatusType::OVERLOAD; }
+    const char* getName() const override { return "Overload"; }
+    int getValue() const override { return active ? 1 : 0; }
+    std::unique_ptr<Status> clone() const override;
+    void merge(const Status& other) override;
+    bool allowsMovement() const override { return true; }
+    bool onAbilityAttempt() override;
+    int absorbDamage(int damage) override { return damage; }
+    int onTurnEnd() override { return 0; }
+    bool isExpired() const override { return !active; }
+};
