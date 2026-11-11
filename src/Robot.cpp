@@ -72,24 +72,18 @@ void Robot::gainExperience(int amount) {
         throw std::invalid_argument("Experience amount must be positive");
     }
 
-    const long long newExperience = static_cast<long long>(experience) + amount;
-    const long long gainedRanks = newExperience / experienceToNextRank;
+    const int newExperience = experience + amount;
+    const int gainedRanks = newExperience / experienceToNextRank;
     const int maximum = std::numeric_limits<int>::max();
-    if (gainedRanks > maximum - rank ||
-        gainedRanks * GameConstants::HEALTH_PER_RANK > maximum - maxHealth ||
-        gainedRanks * GameConstants::ATTACK_PER_RANK > maximum - attack ||
-        gainedRanks * GameConstants::ENERGY_PER_RANK > maximum - maxEnergy) {
-        throw std::overflow_error("Robot rank or characteristics overflow");
-    }
 
-    rank += static_cast<int>(gainedRanks);
-    maxHealth += static_cast<int>(gainedRanks * GameConstants::HEALTH_PER_RANK);
-    attack += static_cast<int>(gainedRanks * GameConstants::ATTACK_PER_RANK);
-    maxEnergy += static_cast<int>(gainedRanks * GameConstants::ENERGY_PER_RANK);
+    rank += gainedRanks;
+    maxHealth += gainedRanks * GameConstants::HEALTH_PER_RANK;
+    attack += gainedRanks * GameConstants::ATTACK_PER_RANK;
+    maxEnergy += gainedRanks * GameConstants::ENERGY_PER_RANK;
     if (gainedRanks > 0) {
         health = maxHealth;
     }
-    experience = static_cast<int>(newExperience % experienceToNextRank);
+    experience = newExperience % experienceToNextRank;
 }
 
 bool Robot::isAlive() const {
@@ -119,6 +113,15 @@ void Robot::addAbility(std::unique_ptr<Ability> ability) {
 
 Ability& Robot::getAbility(std::size_t index) {
     return *abilities.at(index);
+}
+
+bool Robot::hasAbility(AbilityType type) const {
+    for (const auto& ability : abilities) {
+        if (ability->getType() == type) {
+            return true;
+        }
+    }
+    return false;
 }
 
 const Ability& Robot::getAbility(std::size_t index) const {

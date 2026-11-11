@@ -19,31 +19,88 @@
 #include "GameConstants.h"
 
 namespace {
-    std::unique_ptr<Ability> chooseStartingAbility() {
-        std::unique_ptr<Ability> abilities[] = {
-            std::make_unique<AreaAttack>(),
-            std::make_unique<RangedAttack>(),
-            std::make_unique<Heal>(),
-            std::make_unique<Teleport>()
-        };
+    std::vector<std::unique_ptr<Ability>> createAbilities() {
+        std::vector<std::unique_ptr<Ability>> abilities;
+        abilities.push_back(std::make_unique<AreaAttack>());
+        abilities.push_back(std::make_unique<RangedAttack>());
+        abilities.push_back(std::make_unique<Heal>());
+        abilities.push_back(std::make_unique<Teleport>());
+        return abilities;
+    }
 
-        std::cout << "\nChoose your starting ability:\n";
-        for (std::size_t i = 0; i < std::size(abilities); ++i) {
-            std::cout << i + 1 << " - " << abilities[i]->getName()
-                      << " (" << abilities[i]->getEnergyCost() << " energy)\n";
-        }
-
+    int readChoice(int optionCount) {
         std::string input;
         while (std::cout << "> " && std::getline(std::cin, input)) {
             std::istringstream choice(input);
             int number;
             char extra;
-            if (choice >> number && !(choice >> extra) && number >= 1 && number <= std::ssize(abilities)) {
-                return std::move(abilities[number - 1]);
+            if (choice >> number && !(choice >> extra) && number >= 1 && number <= optionCount) {
+                return number;
             }
-            std::cout << "Enter a number from 1 to " << std::size(abilities) << ".\n";
+            std::cout << "Enter a number from 1 to " << optionCount << ".\n";
         }
-        return nullptr;
+        return 0;
+    }
+
+    std::unique_ptr<Ability> chooseStartingAbility() {
+        auto abilities = createAbilities();
+        std::cout << "\nChoose your starting ability:\n";
+        for (std::size_t i = 0; i < abilities.size(); ++i) {
+            std::cout << i + 1 << " - " << abilities[i]->getName()
+                      << " (" << abilities[i]->getEnergyCost() << " energy)\n";
+        }
+
+        int choice = readChoice(static_cast<int>(abilities.size()));
+        if (choice == 0) {
+            return nullptr;
+        }
+        return std::move(abilities[choice - 1]);
+    }
+
+    bool chooseRankRewards(Game& game) {
+        while (game.getPendingRankRewards() > 0 && game.getPlayer().isAlive()) {
+            const Robot& player = game.getPlayer();
+            std::vector<std::size_t> upgradeIndices;
+            std::vector<std::unique_ptr<Ability>> newAbilities;
+
+            for (std::size_t i = 0; i < player.getAbilityCount(); ++i) {
+                if (player.getAbility(i).canUpgrade()) {
+                    upgradeIndices.push_back(i);
+                }
+            }
+            for (auto& ability : createAbilities()) {
+                if (!player.hasAbility(ability->getType())) {
+                    newAbilities.push_back(std::move(ability));
+                }
+            }
+
+            std::cout << "\nRank reward! Current rank: " << player.getRank()
+                      << ". Choices left: " << game.getPendingRankRewards() << "\n";
+            int number = 1;
+            for (std::size_t index : upgradeIndices) {
+                std::cout << number++ << " - Improve " << player.getAbility(index).getName() << '\n';
+            }
+            for (const auto& ability : newAbilities) {
+                std::cout << number++ << " - Learn " << ability->getName() << '\n';
+            }
+
+            int choice = readChoice(number - 1);
+            if (choice == 0) {
+                return false;
+            }
+
+            int upgradeCount = static_cast<int>(upgradeIndices.size());
+            bool accepted;
+            if (choice <= upgradeCount) {
+                accepted = game.upgradePlayerAbility(upgradeIndices[choice - 1]);
+            } else {
+                accepted = game.learnPlayerAbility(std::move(newAbilities[choice - upgradeCount - 1]));
+            }
+            if (!accepted) {
+                std::cout << "This choice is unavailable. Choose again.\n";
+            }
+        }
+        return true;
     }
 
     int readFieldSize() {
@@ -182,10 +239,13 @@ void ConsoleApp::run() {
             }
 
             gameStatus = game.processPlayerMove(x, y);
+        }
 
-            if (gameStatus == GameStatus::IN_PROGRESS && game.getMovementPointsLeft() == 0) {
-                gameStatus = game.finishTurn();
-            }
+        if (!chooseRankRewards(game)) {
+            return;
+        }
+        if (gameStatus == GameStatus::IN_PROGRESS && game.getMovementPointsLeft() == 0) {
+            gameStatus = game.finishTurn();
         }
 
         if (gameStatus != GameStatus::IN_PROGRESS) {

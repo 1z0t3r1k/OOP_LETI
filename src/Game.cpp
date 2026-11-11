@@ -22,7 +22,8 @@ Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
       nextRobotId(1),
       playerId(0),
       turn(1),
-      movementPointsLeft(0) {
+      movementPointsLeft(0),
+      rankRewardsUsed(0) {
 
     robots.emplace(playerId, std::make_unique<Robot>(GameConstants::PLAYER_HEALTH, GameConstants::PLAYER_ATTACK,
                                                      GameConstants::PLAYER_ENERGY, GameConstants::INITIAL_XP_THRESHOLD,
@@ -79,16 +80,26 @@ void Game::handleRobotDeath(std::size_t killerId, std::size_t victimId) {
 
 void Game::addRobot(int x, int y, Team team) {
     std::size_t robotId = nextRobotId;
-    auto robot = std::make_unique<Robot>(GameConstants::ENEMY_HEALTH, GameConstants::ENEMY_ATTACK,
-                                         GameConstants::ENEMY_ENERGY, GameConstants::INITIAL_XP_THRESHOLD, team);
+    auto robot = std::make_unique<Robot>(
+        GameConstants::ENEMY_HEALTH,
+        GameConstants::ENEMY_ATTACK,
+        GameConstants::ENEMY_ENERGY,
+        GameConstants::INITIAL_XP_THRESHOLD,
+        team
+    );
+
     if (team == Team::ENEMY) {
         static std::mt19937 generator(std::random_device{}());
-        if (std::bernoulli_distribution(0.5)(generator)) {
+        std::uniform_int_distribution<int> abilityChoice(0, 1);
+        int choice = abilityChoice(generator);
+
+        if (choice == 0) {
             robot->addAbility(std::make_unique<Heal>());
         } else {
             robot->addAbility(std::make_unique<Teleport>());
         }
     }
+
     robots.emplace(robotId, std::move(robot));
     try {
         field.placeRobot(robotId, x, y);
@@ -96,6 +107,7 @@ void Game::addRobot(int x, int y, Team team) {
         robots.erase(robotId);
         throw;
     }
+
     ++nextRobotId;
 }
 
@@ -267,7 +279,6 @@ GameStatus Game::finishTurn() {
 int Game::getEnemiesRemaining() const {
     int count = 0;
 
-    // Preserve the existing rule: all living non-player robots count, including allies.
     for (const auto& [id, robot] : robots) {
         if (id != playerId && robot->isAlive()) {
             count++;
@@ -409,9 +420,49 @@ bool Game::usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY) 
         lastEvent = "Cannot use ability. Check the target and your energy.";
         return false;
     }
+
     if (lastEvent.empty()) {
         lastEvent = std::string("Used ") + getPlayer().getAbility(abilityIndex).getName() + ".";
     }
+    return true;
+}
+
+int Game::getPendingRankRewards() const {
+    return getPlayer().getRank() - 1 - rankRewardsUsed;
+}
+
+bool Game::learnPlayerAbility(std::unique_ptr<Ability> ability) {
+    if (status == GameStatus::LOST || !getPlayer().isAlive() || getPendingRankRewards() <= 0 || !ability) {
+        return false;
+    }
+
+    Robot& player = getRobot(playerId);
+    if (player.hasAbility(ability->getType())) {
+        return false;
+    }
+
+    player.addAbility(std::move(ability));
+    ++rankRewardsUsed;
+    return true;
+}
+
+bool Game::upgradePlayerAbility(std::size_t abilityIndex) {
+    if (status == GameStatus::LOST || !getPlayer().isAlive() || getPendingRankRewards() <= 0) {
+        return false;
+    }
+
+    Robot& player = getRobot(playerId);
+    if (abilityIndex >= player.getAbilityCount()) {
+        return false;
+    }
+
+    Ability& ability = player.getAbility(abilityIndex);
+    if (!ability.canUpgrade()) {
+        return false;
+    }
+
+    ability.upgrade();
+    ++rankRewardsUsed;
     return true;
 }
 

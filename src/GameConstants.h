@@ -45,11 +45,14 @@ namespace GameConstants {
     constexpr int RANGED_ATTACK_UPGRADE_DAMAGE = 10;
 
     // Area Attack
-    constexpr int AREA_ATTACK_RANGE = 3;
+    constexpr int AREA_ATTACK_RANGE = 1;
     constexpr int AREA_ATTACK_DAMAGE = 20;
     constexpr int AREA_ATTACK_ENERGY_COST = 15;
+    constexpr int AREA_ATTACK_UPGRADE_RANGE = 1;
 
     // Teleport
     constexpr int TELEPORT_RANGE = 5;
     constexpr int TELEPORT_ENERGY_COST = 15;
+    constexpr int TELEPORT_UPGRADE_ENERGY_REDUCTION = 5;
+    constexpr int TELEPORT_MIN_ENERGY_COST = 1;
 } // namespace GameConstants

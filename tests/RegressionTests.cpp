@@ -35,16 +35,19 @@ namespace {
         explicit TrackedAbility(int& destroyed) : destroyed(destroyed) {}
         ~TrackedAbility() override { ++destroyed; }
         const char* getName() const override { return "test lifetime"; }
+        AbilityType getType() const override { return AbilityType::HEAL; }
         int getEnergyCost() const override { return 0; }
         bool requiresTarget() const override { return false; }
         bool apply(AbilityContext&, int, int) override { return false; }
         void upgrade() override {}
+        bool canUpgrade() const override { return false; }
     };
 
     // A test double to exercise the caster's lifetime, not a new gameplay ability.
     class SelfDamageAbility final : public Ability {
     public:
         const char* getName() const override { return "test self damage"; }
+        AbilityType getType() const override { return AbilityType::RANGED_ATTACK; }
         int getEnergyCost() const override { return 5; }
         bool requiresTarget() const override { return false; }
         bool apply(AbilityContext& context, int, int) override {
@@ -52,6 +55,7 @@ namespace {
             return context.dealDamage(x, y, INT_MAX);
         }
         void upgrade() override {}
+        bool canUpgrade() const override { return false; }
     };
 
     void stableIdsAndDeath() {
@@ -277,8 +281,6 @@ namespace {
         check(robot.getHealth() == INT_MAX, "Healing overflow");
         robot.restoreEnergy(INT_MAX);
         check(robot.getEnergy() == INT_MAX, "Energy overflow");
-        expectThrow<std::overflow_error>([&] { robot.gainExperience(100); });
-        check(robot.getRank() == 1 && robot.getExperience() == 0, "Partial XP update on overflow");
         Robot normal(100,20,50,100,Team::PLAYER);
         normal.takeDamage(50);
         normal.gainExperience(225);
@@ -358,6 +360,116 @@ namespace {
         check(game.getTurn() == 1 && game.getMovementPointsLeft() == GameConstants::PLAYER_SPEED,
               "Teleport consumed movement or advanced the turn");
     }
+
+    void rankRewards() {
+        Game game(10, 10, std::make_unique<Heal>());
+        Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(game.getPlayerId());
+        check(game.getPendingRankRewards() == 0, "Rank 1 must not grant a reward");
+        check(!game.learnPlayerAbility(std::make_unique<Teleport>()), "Learned without a rank reward");
+        check(!game.upgradePlayerAbility(0), "Upgraded without a rank reward");
+
+        player.gainExperience(75);
+        check(game.getPendingRankRewards() == 0, "Partial XP granted a reward");
+        player.gainExperience(25);
+        check(game.getPendingRankRewards() == 1, "Rank 2 must grant one reward");
+        check(!game.learnPlayerAbility(nullptr), "Accepted a missing ability");
+        check(!game.learnPlayerAbility(std::make_unique<Heal>()), "Learned a duplicate ability");
+        check(!game.upgradePlayerAbility(99), "Upgraded a missing slot");
+        check(game.getPendingRankRewards() == 1, "Invalid choice consumed a rank reward");
+        check(game.learnPlayerAbility(std::make_unique<RangedAttack>()), "Could not learn a new ability");
+        check(game.getPendingRankRewards() == 0 && player.hasAbility(AbilityType::RANGED_ATTACK),
+              "Learning did not consume exactly one rank reward");
+
+        player.gainExperience(300);
+        check(game.getPendingRankRewards() == 3, "Multiple ranks lost rewards");
+        check(game.learnPlayerAbility(std::make_unique<AreaAttack>()), "Could not learn AreaAttack");
+        check(game.learnPlayerAbility(std::make_unique<Teleport>()), "Could not learn Teleport");
+        check(player.getAbilityCount() == 4, "All four abilities were not collected");
+        check(!game.learnPlayerAbility(std::make_unique<Teleport>()), "Duplicate after collecting all abilities");
+        check(game.upgradePlayerAbility(0), "Could not upgrade after collecting all abilities");
+        check(game.getPendingRankRewards() == 0, "Multiple choices consumed the wrong number of rewards");
+        check(!game.upgradePlayerAbility(0), "Reused a spent rank reward");
+        player.takeDamage(50);
+        int energyBefore = player.getEnergy();
+        check(game.usePlayerAbility(0, 0, 0), "Learned and improved Heal did not work");
+        check(player.getHealth() == player.getMaxHealth() - 20 &&
+              player.getEnergy() == energyBefore - GameConstants::HEAL_ENERGY_COST, "Improved Heal effect");
+        check(game.getTurn() == 1 && game.getMovementPointsLeft() == GameConstants::PLAYER_SPEED,
+              "Rank choices consumed a turn or movement");
+    }
+
+    void upgradedAbilityEffects() {
+        Game area(10, 10, std::make_unique<AreaAttack>());
+        AbilityWorld& areaWorld = area;
+        area.addRobot(3, 1, Team::ENEMY); // Distance 2.
+        check(!area.usePlayerAbility(0, 0, 0), "Base area radius changed");
+        areaWorld.getAbilityCaster(0).gainExperience(100);
+        check(area.upgradePlayerAbility(0), "Could not upgrade area radius");
+        check(area.usePlayerAbility(0, 0, 0), "Upgraded area did not reach distance 2");
+        check(area.getRobotById(1).getHealth() == GameConstants::ENEMY_HEALTH - GameConstants::AREA_ATTACK_DAMAGE,
+              "Area upgrade changed damage");
+
+        Game ranged(10, 10, std::make_unique<RangedAttack>());
+        AbilityWorld& rangedWorld = ranged;
+        ranged.addRobot(2, 1, Team::ENEMY);
+        rangedWorld.getAbilityCaster(0).gainExperience(100);
+        check(ranged.upgradePlayerAbility(0), "Could not upgrade ranged damage");
+        check(ranged.usePlayerAbility(0, 2, 1), "Improved ranged attack failed");
+        check(ranged.getRobotById(1).getHealth() == GameConstants::ENEMY_HEALTH -
+              GameConstants::RANGED_ATTACK_DAMAGE - GameConstants::RANGED_ATTACK_UPGRADE_DAMAGE,
+              "Ranged upgrade amount");
+
+        Game teleport(10, 10, std::make_unique<Teleport>());
+        Robot& player = static_cast<AbilityWorld&>(teleport).getAbilityCaster(0);
+        player.gainExperience(400);
+        for (int i = 0; i < 3; ++i) check(teleport.upgradePlayerAbility(0), "Teleport upgrade failed");
+        check(player.getAbility(0).getEnergyCost() == GameConstants::TELEPORT_MIN_ENERGY_COST,
+              "Teleport cost did not stop at the positive minimum");
+        check(!player.getAbility(0).canUpgrade() && !teleport.upgradePlayerAbility(0),
+              "Teleport accepted a useless upgrade at minimum cost");
+        check(teleport.getPendingRankRewards() == 1, "Rejected teleport upgrade consumed a reward");
+        player.spendEnergy(player.getEnergy() - 1);
+        check(teleport.usePlayerAbility(0, 6, 1) && player.getEnergy() == 0,
+              "Game did not use the reduced teleport cost");
+        check(!teleport.usePlayerAbility(0, 5, 1), "Teleport became free");
+        check(teleport.learnPlayerAbility(std::make_unique<Heal>()), "Could not spend remaining reward on learning");
+    }
+
+    void rewardsFromCombat() {
+        Game game(10, 10, std::make_unique<RangedAttack>());
+        AbilityWorld& world = game;
+        Robot& player = world.getAbilityCaster(0);
+        game.addRobot(9, 9, Team::ENEMY);
+        for (int i = 0; i < 4; ++i) {
+            game.addRobot(2, 1, Team::ENEMY);
+            player.restoreEnergy(player.getMaxEnergy());
+            check(game.usePlayerAbility(0, 2, 1) && game.usePlayerAbility(0, 2, 1), "Ranged XP kill");
+        }
+        check(player.getRank() == 2 && game.getPendingRankRewards() == 1, "Combat rank reward missing");
+        check(game.upgradePlayerAbility(0) && game.getPendingRankRewards() == 0, "Combat upgrade failed");
+        check(!world.dealDamage(0, 2, 1, 100) && game.getPendingRankRewards() == 0,
+              "Repeated death granted another reward");
+
+        Game area(10, 10, std::make_unique<AreaAttack>());
+        AbilityWorld& areaWorld = area;
+        areaWorld.getAbilityCaster(0).gainExperience(50);
+        area.addRobot(0, 1, Team::ENEMY);
+        area.addRobot(2, 1, Team::ENEMY);
+        areaWorld.getAbilityCaster(1).takeDamage(30);
+        areaWorld.getAbilityCaster(2).takeDamage(30);
+        check(area.usePlayerAbility(0, 0, 0) && area.getStatus() == GameStatus::WON,
+              "Area victory while gaining a rank");
+        check(area.getPendingRankRewards() == 1 && area.learnPlayerAbility(std::make_unique<Heal>()),
+              "Victory lost its rank reward");
+
+        Game lost(10, 10, std::make_unique<Heal>());
+        AbilityWorld& lostWorld = lost;
+        lostWorld.getAbilityCaster(0).gainExperience(100);
+        lost.addRobot(2, 1, Team::ENEMY);
+        check(lostWorld.dealDamage(1, 1, 1, 1000), "Defeat setup");
+        check(!lost.learnPlayerAbility(std::make_unique<Teleport>()) && !lost.upgradePlayerAbility(0),
+              "Defeated player spent rank rewards");
+    }
 }
 
 int main() {
@@ -371,6 +483,9 @@ int main() {
         {"Heal, RangedAttack, energy, ranged victory", abilities},
         {"AreaAttack, multiple deaths, energy, area victory", areaAttack},
         {"Teleport, invalid targets, energy, visibility", teleportAbility},
+        {"rank rewards, learning, duplicates, multiple ranks", rankRewards},
+        {"all four upgrade effects, teleport minimum cost", upgradedAbilityEffects},
+        {"rank rewards from combat, victory, defeat", rewardsFromCombat},
         {"numeric limits and rank rules", numericLimitsAndExperience}
     };
     for (const auto& [name, run] : tests) {

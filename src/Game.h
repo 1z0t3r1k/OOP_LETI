@@ -34,6 +34,7 @@ private:
     std::size_t playerId;
     int turn;
     int movementPointsLeft;
+    int rankRewardsUsed;
 
     std::string lastEvent;
 
@@ -95,6 +96,9 @@ public:
     const Robot& getRobotById(std::size_t robotId) const;
 
     bool usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY);
+    int getPendingRankRewards() const;
+    bool learnPlayerAbility(std::unique_ptr<Ability> ability);
+    bool upgradePlayerAbility(std::size_t abilityIndex);
 };
 
 #endif

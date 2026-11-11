@@ -16,12 +16,14 @@ public:
     RangedAttack();
 
     const char* getName() const override;
+    AbilityType getType() const override { return AbilityType::RANGED_ATTACK; }
     int getEnergyCost() const override;
     bool requiresTarget() const override { return true; }
 
     bool apply(AbilityContext& context, int targetX, int targetY) override;
 
     void upgrade() override;
+    bool canUpgrade() const override { return true; }
 };
 
 #endif // LB1_RANGEDATTACK_H

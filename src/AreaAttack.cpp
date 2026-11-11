@@ -5,6 +5,10 @@
 
 #include <cstdlib>
 
+AreaAttack::AreaAttack()
+    : range(GameConstants::AREA_ATTACK_RANGE) {
+}
+
 const char* AreaAttack::getName() const {
     return "Area Attack";
 }
@@ -15,7 +19,6 @@ int AreaAttack::getEnergyCost() const {
 
 bool AreaAttack::apply(AbilityContext& context, int, int) {
     auto [x, y] = context.getCasterPosition();
-    int range = GameConstants::AREA_ATTACK_RANGE;
     bool hit = false;
 
     for (int dy = -range; dy <= range; ++dy) {
@@ -31,4 +34,8 @@ bool AreaAttack::apply(AbilityContext& context, int, int) {
     }
 
     return hit;
+}
+
+void AreaAttack::upgrade() {
+    range += GameConstants::AREA_ATTACK_UPGRADE_RANGE;
 }

@@ -34,6 +34,7 @@ public:
     bool isAlive() const;
 
     void addAbility(std::unique_ptr<Ability> ability);
+    bool hasAbility(AbilityType type) const;
 
 
 
