@@ -10,8 +10,10 @@ public:
     StatusType getType() const override { return StatusType::OVERLOAD; }
     const char* getName() const override { return "Overload"; }
     int getValue() const override { return active ? 1 : 0; }
+    int getAttackBonus() const override { return 0; }
     std::unique_ptr<Status> clone() const override;
     void merge(const Status& other) override;
+    bool onApply(Robot& robot) override { return true; }
     bool allowsMovement() const override { return true; }
     bool onAbilityAttempt() override;
     int absorbDamage(int damage) override { return damage; }

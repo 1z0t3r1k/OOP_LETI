@@ -2,6 +2,7 @@
 #define LB1_ROBOT_H
 #include "Ability.h"
 #include "Status.h"
+#include "Inventory.h"
 
 #include <memory>
 #include <vector>
@@ -23,11 +24,13 @@ private:
     Team team;
     std::vector<std::unique_ptr<Ability>> abilities;
     std::vector<std::unique_ptr<Status>> statuses;
+    std::unique_ptr<Inventory> inventory;
 
     void removeExpiredStatuses();
 
 public:
-    Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team);
+    Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team,
+          bool withInventory = false);
 
     void takeDamage(int damage);
     void heal(int amount);
@@ -39,7 +42,10 @@ public:
 
     void addAbility(std::unique_ptr<Ability> ability);
     bool hasAbility(AbilityType type) const;
-    void addStatus(std::unique_ptr<Status> status);
+    bool addStatus(std::unique_ptr<Status> status);
+    bool hasInventory() const { return inventory != nullptr; }
+    Inventory& getInventory();
+    const Inventory& getInventory() const;
     bool canMove() const;
     bool tryUseAbility();
     std::optional<std::size_t> processStatusesAtTurnEnd();
@@ -50,7 +56,9 @@ public:
 
     int getHealth() const { return health; }
     int getMaxHealth() const { return maxHealth; }
-    int getAttack() const { return attack; }
+    int getAttack() const { return attack + getAttackBonus(); }
+    int getAttackBonus() const;
+    int getAttackBoostTurnsLeft() const;
     int getEnergy() const { return energy; }
     int getMaxEnergy() const { return maxEnergy; }
     int getExperience() const { return experience; }

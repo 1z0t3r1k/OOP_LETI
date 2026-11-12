@@ -93,6 +93,13 @@ std::string Renderer::render(const Game &game) const {
               std::to_string(player.getExperienceToNextRank()) + "\n";
 
     result += " ATTACK: " + std::to_string(player.getAttack()) + "\n";
+    if (player.getAttackBoostTurnsLeft() > 0) {
+        result += " ATTACK BONUS: +" + std::to_string(player.getAttackBonus()) +
+                  " (" + std::to_string(player.getAttackBoostTurnsLeft()) + " turns)\n";
+    }
+    if (player.hasInventory()) {
+        result += " INVENTORY: " + std::to_string(player.getInventory().getItemCount()) + " items\n";
+    }
 
     result += " MOVEMENT: " + std::to_string(game.getMovementPointsLeft()) + "/" + std::to_string(player.getSpeed()) +
               "\n";

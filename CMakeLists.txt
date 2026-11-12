@@ -48,6 +48,20 @@ add_executable(lb1 src/main.cpp
         src/Burning.h
         src/Shield.cpp
         src/Shield.h
+        src/Item.cpp
+        src/Item.h
+        src/HealthItem.cpp
+        src/HealthItem.h
+        src/EnergyItem.cpp
+        src/EnergyItem.h
+        src/AttackItem.cpp
+        src/AttackItem.h
+        src/Inventory.cpp
+        src/Inventory.h
+        src/ItemPickup.cpp
+        src/ItemPickup.h
+        src/AttackBoost.cpp
+        src/AttackBoost.h
 )
 
 include(CTest)
@@ -74,6 +88,13 @@ if(BUILD_TESTING)
         src/Overload.cpp
         src/Burning.cpp
         src/Shield.cpp
+        src/Item.cpp
+        src/HealthItem.cpp
+        src/EnergyItem.cpp
+        src/AttackItem.cpp
+        src/Inventory.cpp
+        src/ItemPickup.cpp
+        src/AttackBoost.cpp
     )
     target_include_directories(robot_arena_tests PRIVATE src)
     add_test(NAME robot_arena_regressions COMMAND robot_arena_tests)

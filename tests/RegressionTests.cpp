@@ -11,6 +11,10 @@
 #include "Overload.h"
 #include "Shield.h"
 #include "Slow.h"
+#include "AttackItem.h"
+#include "EnergyItem.h"
+#include "HealthItem.h"
+#include "ItemPickup.h"
 
 #include <algorithm>
 #include <climits>
@@ -814,6 +818,151 @@ namespace {
         check(defeated.finishTurn() == GameStatus::LOST && !defeated.getPlayer().isAlive(),
               "Enemy burning did not resolve player defeat");
     }
+
+    void inventoryItems() {
+        Game game(10, 10);
+        Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(0);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.addRobot(9, 8, Team::PLAYER);
+        check(player.hasInventory() && player.getInventory().getItemCount() == 0, "Player inventory missing");
+        check(!game.getRobotById(1).hasInventory() && !game.getRobotById(2).hasInventory(),
+              "NPC received an inventory");
+        expectThrow<std::logic_error>([&] { game.getRobotById(2).getInventory(); });
+        expectThrow<std::invalid_argument>([] { Robot enemy(50, 10, 50, 100, Team::ENEMY, true); });
+
+        Inventory& inventory = player.getInventory();
+        inventory.addItem(createItem(ItemType::HEALTH));
+        inventory.addItem(createItem(ItemType::ENERGY));
+        inventory.addItem(createItem(ItemType::ATTACK));
+        expectThrow<std::invalid_argument>([&] { inventory.addItem(nullptr); });
+        check(!game.usePlayerItem(99) && inventory.getItemCount() == 3, "Invalid slot consumed an item");
+        check(!game.usePlayerItem(0) && inventory.getItemCount() == 3, "Full HP consumed a health item");
+        player.takeDamage(45);
+        check(game.usePlayerItem(0) && player.getHealth() == 85 && inventory.getItemCount() == 2,
+              "Health item effect or consumption");
+        check(inventory.getItem(0).getType() == ItemType::ENERGY, "Inventory slots did not shift after use");
+        check(!game.usePlayerItem(0) && inventory.getItemCount() == 2, "Full energy consumed an energy item");
+        player.spendEnergy(35);
+        check(game.usePlayerItem(0) && player.getEnergy() == 35 && inventory.getItemCount() == 1,
+              "Energy item effect or consumption");
+        check(game.usePlayerItem(0) && player.getAttack() == 30 &&
+              player.getAttackBoostTurnsLeft() == 3 && inventory.getItemCount() == 0, "Attack item effect");
+        check(!game.usePlayerItem(0), "Used an item from an empty inventory");
+        check(game.getTurn() == 1 && game.getMovementPointsLeft() == GameConstants::PLAYER_SPEED &&
+              player.getEnergy() == 35, "Items consumed energy, movement, or a turn");
+    }
+
+    void itemLimitsAndAttackDuration() {
+        Game game(10, 10);
+        Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(0);
+        player.takeDamage(5);
+        player.addStatus(std::make_unique<Overload>());
+        player.addStatus(std::make_unique<Slow>());
+        player.getInventory().addItem(std::make_unique<HealthItem>());
+        check(game.usePlayerItem(0) && player.getHealth() == 100 &&
+              findStatus(player, StatusType::SHIELD) == nullptr, "Health item limit or unexpected overheal shield");
+        check(findStatus(player, StatusType::OVERLOAD) && !player.canMove(),
+              "Item use consumed overload or slow");
+        player.spendEnergy(5);
+        player.getInventory().addItem(std::make_unique<EnergyItem>());
+        check(game.usePlayerItem(0) && player.getEnergy() == 50, "Energy item exceeded the maximum");
+
+        player.getInventory().addItem(std::make_unique<AttackItem>());
+        player.getInventory().addItem(std::make_unique<AttackItem>());
+        check(game.usePlayerItem(0), "First attack booster");
+        player.processStatusesAtTurnEnd();
+        check(player.getAttackBoostTurnsLeft() == 2, "Attack duration did not decrease at turn end");
+        check(game.usePlayerItem(0) && player.getAttackBoostTurnsLeft() == 5 && player.getAttack() == 30,
+              "Repeated booster must extend duration");
+        player.gainExperience(100);
+        check(player.getAttack() == 32, "Rank bonus was lost during a temporary attack boost");
+        Robot target(50, 10, 50, 100, Team::ENEMY);
+        player.interactWith(target);
+        check(target.getHealth() == 18, "Direct interaction ignored temporary attack");
+        for (int i = 0; i < 5; ++i) player.processStatusesAtTurnEnd();
+        check(player.getAttack() == 22 && player.getAttackBonus() == 0 &&
+              player.getAttackBoostTurnsLeft() == 0, "Boost expiry removed base attack or rank bonus");
+        player.getInventory().addItem(std::make_unique<HealthItem>());
+        player.takeDamage(1000);
+        check(!game.usePlayerItem(0) && player.getInventory().getItemCount() == 1,
+              "Dead player used or lost an item");
+    }
+
+    void itemPickupOnlyForPlayer() {
+        Cell cell(true);
+        cell.addStatus(std::make_unique<ItemPickup>(ItemType::HEALTH));
+        Robot enemy(50, 10, 50, 100, Team::ENEMY);
+        Robot ally(50, 10, 50, 100, Team::PLAYER);
+        cell.applyStatuses(enemy);
+        cell.applyStatuses(ally);
+        check(cell.getStatusCount() == 1 && enemy.getStatusCount() == 0 && ally.getStatusCount() == 0,
+              "NPC activated or consumed an item pickup");
+        check(!enemy.addStatus(std::make_unique<ItemPickup>(ItemType::ATTACK)), "Enemy accepted pickup status");
+
+        Game game(10, 10);
+        Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(0);
+        cell.applyStatuses(player);
+        check(cell.getStatusCount() == 0 && player.getInventory().getItemCount() == 1 &&
+              player.getInventory().getItem(0).getType() == ItemType::HEALTH &&
+              player.getStatusCount() == 0, "Player pickup was not immediate or stayed as an active status");
+
+        Cell mixed(true);
+        mixed.addStatus(std::make_unique<ItemPickup>(ItemType::ENERGY));
+        mixed.addStatus(std::make_unique<Slow>());
+        mixed.applyStatuses(enemy);
+        check(!enemy.canMove() && mixed.getStatusCount() == 1, "NPC did not apply the regular effect");
+        mixed.applyStatuses(player);
+        check(mixed.getStatusCount() == 0 && player.getInventory().getItemCount() == 2 &&
+              player.getInventory().getItem(1).getType() == ItemType::ENERGY,
+              "NPC removed the player's pickup from a mixed cell");
+
+        Cell multiple(true);
+        multiple.addStatus(std::make_unique<ItemPickup>(ItemType::ATTACK));
+        multiple.addStatus(std::make_unique<ItemPickup>(ItemType::ATTACK));
+        multiple.applyStatuses(player);
+        check(multiple.getStatusCount() == 1 && player.getInventory().getItemCount() == 4,
+              "Two pickup effects did not each grant an item");
+        multiple.applyStatuses(player);
+        check(multiple.getStatusCount() == 0 && player.getInventory().getItemCount() == 5,
+              "Second visit did not consume the remaining pickup");
+    }
+
+    void inventoryGameEntryPoints() {
+        Game game(10, 10, std::make_unique<Teleport>());
+        AbilityWorld& world = game;
+        Robot& player = world.getAbilityCaster(0);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.addCellStatus(1, 2, std::make_unique<ItemPickup>(ItemType::HEALTH));
+        game.processPlayerMove(1, 2);
+        check(player.getInventory().getItemCount() == 1 && game.getField().getCellStatusCount(1, 2) == 0,
+              "Normal movement did not collect an item");
+        player.takeDamage(20);
+        check(game.usePlayerItem(0) && player.getHealth() == 100, "Collected health item could not be used");
+        game.addCellStatus(0, 2, std::make_unique<ItemPickup>(ItemType::ENERGY));
+        check(game.usePlayerAbility(0, 0, 2) && player.getEnergy() == 35 &&
+              player.getInventory().getItemCount() == 1, "Teleport did not collect an item");
+        check(game.usePlayerItem(0) && player.getEnergy() == 50, "Collected energy item could not be used");
+        game.addCellStatus(1, 2, std::make_unique<ItemPickup>(ItemType::ATTACK));
+        game.processPlayerMove(1, 2);
+        check(game.usePlayerItem(0) && player.getAttack() == 30, "Collected attack item could not be used");
+        check(game.getMovementPointsLeft() == 1 && game.getTurn() == 1, "Inventory advanced the game");
+        game.finishTurn();
+        check(player.getAttackBoostTurnsLeft() == 2 && game.getTurn() == 2, "Game did not tick attack duration");
+        check(Renderer().render(game).find("ATTACK BONUS: +10 (2 turns)") != std::string::npos &&
+              Renderer().render(game).find("INVENTORY: 0 items") != std::string::npos, "Inventory/boost display");
+
+        Game npc(10, 10, std::make_unique<Teleport>());
+        AbilityWorld& npcWorld = npc;
+        npc.addRobot(3, 1, Team::ENEMY);
+        npc.addRobot(9, 9, Team::ENEMY);
+        npc.addCellStatus(2, 1, std::make_unique<ItemPickup>(ItemType::ENERGY));
+        npc.finishTurn();
+        check(npc.getField().getCellStatusCount(2, 1) == 1 && !npc.getRobotById(1).hasInventory(),
+              "Enemy movement consumed an item cell");
+        check(npcWorld.dealDamage(0, 2, 1, 100), "NPC removal setup");
+        check(npc.usePlayerAbility(0, 2, 1) && npc.getPlayer().getInventory().getItemCount() == 1,
+              "Player could not collect the item left by an enemy");
+    }
 }
 
 int main() {
@@ -839,6 +988,10 @@ int main() {
         {"AreaAttack overload, RangedAttack burning, shielded and lethal hits", attackStatusEffects},
         {"overheal shields, full HP, upgrades, energy and overload", overhealShields},
         {"burning kill XP, rank rewards, source merging and defeat", burningKillAttribution},
+        {"inventory ownership, three items, consumption and slots", inventoryItems},
+        {"item limits, status restrictions, attack duration and rank", itemLimitsAndAttackDuration},
+        {"pickup status, player identity, NPCs and mixed cells", itemPickupOnlyForPlayer},
+        {"inventory through movement, teleport, enemy movement and turns", inventoryGameEntryPoints},
         {"numeric limits and rank rules", numericLimitsAndExperience}
     };
     for (const auto& [name, run] : tests) {

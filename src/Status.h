@@ -4,7 +4,9 @@
 #include <optional>
 #include <cstddef>
 
-enum class StatusType { SLOW, OVERLOAD, BURNING, SHIELD };
+class Robot;
+
+enum class StatusType { SLOW, OVERLOAD, BURNING, SHIELD, ITEM_PICKUP, ATTACK_BOOST };
 
 class Status {
 public:
@@ -12,8 +14,10 @@ public:
     virtual StatusType getType() const = 0;
     virtual const char* getName() const = 0;
     virtual int getValue() const = 0;
+    virtual int getAttackBonus() const = 0;
     virtual std::unique_ptr<Status> clone() const = 0;
     virtual void merge(const Status& other) = 0;
+    virtual bool onApply(Robot& robot) = 0;
     virtual bool allowsMovement() const = 0;
     virtual bool onAbilityAttempt() = 0;
     virtual int absorbDamage(int damage) = 0;

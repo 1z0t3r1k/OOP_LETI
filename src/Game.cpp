@@ -27,7 +27,7 @@ Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
 
     robots.emplace(playerId, std::make_unique<Robot>(GameConstants::PLAYER_HEALTH, GameConstants::PLAYER_ATTACK,
                                                      GameConstants::PLAYER_ENERGY, GameConstants::INITIAL_XP_THRESHOLD,
-                                                     Team::PLAYER));
+                                                     Team::PLAYER, true));
     if (startingAbility) {
         getRobot(playerId).addAbility(std::move(startingAbility));
     }
@@ -467,6 +467,27 @@ bool Game::usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY) 
 
 int Game::getPendingRankRewards() const {
     return getPlayer().getRank() - 1 - rankRewardsUsed;
+}
+
+bool Game::usePlayerItem(std::size_t itemIndex) {
+    if (status != GameStatus::IN_PROGRESS || !getPlayer().isAlive()) {
+        return false;
+    }
+
+    Robot& player = getRobot(playerId);
+    Inventory& inventory = player.getInventory();
+    if (itemIndex >= inventory.getItemCount()) {
+        lastEvent = "This inventory slot is empty.";
+        return false;
+    }
+
+    std::string itemName = inventory.getItem(itemIndex).getName();
+    if (!inventory.useItem(itemIndex, player)) {
+        lastEvent = "Cannot use " + itemName + " now. The item remains in your inventory.";
+        return false;
+    }
+    lastEvent = "Used " + itemName + ".";
+    return true;
 }
 
 bool Game::learnPlayerAbility(std::unique_ptr<Ability> ability) {

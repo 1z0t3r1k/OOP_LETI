@@ -63,4 +63,10 @@ namespace GameConstants {
     constexpr int CELL_SHIELD_STRENGTH = 20;
     constexpr int CELL_NO_STATUS_CHANCE = 70;
     constexpr int CELL_ONE_STATUS_CHANCE = 25;
+
+    // Inventory
+    constexpr int ITEM_HEAL_AMOUNT = 30;
+    constexpr int ITEM_ENERGY_AMOUNT = 20;
+    constexpr int ITEM_ATTACK_BONUS = 10;
+    constexpr int ITEM_ATTACK_DURATION = 3;
 } // namespace GameConstants

@@ -100,6 +100,7 @@ public:
     const Robot& getRobotById(std::size_t robotId) const;
 
     bool usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY);
+    bool usePlayerItem(std::size_t itemIndex);
     int getPendingRankRewards() const;
     bool learnPlayerAbility(std::unique_ptr<Ability> ability);
     bool upgradePlayerAbility(std::size_t abilityIndex);

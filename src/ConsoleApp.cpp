@@ -28,16 +28,16 @@ namespace {
         return abilities;
     }
 
-    int readChoice(int optionCount) {
+    int readChoice(int optionCount, int firstOption = 1) {
         std::string input;
         while (std::cout << "> " && std::getline(std::cin, input)) {
             std::istringstream choice(input);
             int number;
             char extra;
-            if (choice >> number && !(choice >> extra) && number >= 1 && number <= optionCount) {
+            if (choice >> number && !(choice >> extra) && number >= firstOption && number <= optionCount) {
                 return number;
             }
-            std::cout << "Enter a number from 1 to " << optionCount << ".\n";
+            std::cout << "Enter a number from " << firstOption << " to " << optionCount << ".\n";
         }
         return 0;
     }
@@ -55,6 +55,26 @@ namespace {
             return nullptr;
         }
         return std::move(abilities[choice - 1]);
+    }
+
+    bool useInventoryItem(Game& game) {
+        const Inventory& inventory = game.getPlayer().getInventory();
+        std::cout << "\nInventory:\n";
+        if (inventory.getItemCount() == 0) {
+            std::cout << "Your inventory is empty.\n";
+        }
+        for (std::size_t index = 0; index < inventory.getItemCount(); ++index) {
+            std::cout << index + 1 << " - " << inventory.getItem(index).getName() << '\n';
+        }
+        std::cout << "0 - Back\n";
+        int choice = readChoice(static_cast<int>(inventory.getItemCount()), 0);
+        if (!std::cin) {
+            return false;
+        }
+        if (choice != 0) {
+            game.usePlayerItem(choice - 1);
+        }
+        return true;
     }
 
     bool chooseRankRewards(Game& game) {
@@ -179,7 +199,7 @@ void ConsoleApp::run() {
     while (isRunning) {
         std::cout << "\x1b[2J\x1b[H";
         std::cout << renderer.render(game);
-        std::cout << "\nWASD - Move | SPACE - End turn | Q - Quit\n";
+        std::cout << "\nWASD - Move | SPACE - End turn | I - Inventory | Q - Quit\n";
         const Robot& player = game.getPlayer();
         for (std::size_t i = 0; i < player.getAbilityCount() && i < 9; ++i) {
             const Ability& ability = player.getAbility(i);
@@ -198,6 +218,11 @@ void ConsoleApp::run() {
 
         if (command == ' ') {
             gameStatus = game.finishTurn();
+        } else if (command == 'i') {
+            if (!useInventoryItem(game)) {
+                return;
+            }
+            gameStatus = game.getStatus();
         } else if (command >= '1' && command <= '9') {
             std::size_t index = command - '1';
             if (index >= player.getAbilityCount()) {

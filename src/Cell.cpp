@@ -36,11 +36,18 @@ void Cell::applyStatuses(Robot& robot) {
     if (!walkable || !robot.isAlive() || statuses.empty()) {
         return;
     }
-    for (const auto& status : statuses) {
-        robot.addStatus(status->clone());
+    std::vector<std::size_t> appliedIndices;
+    for (std::size_t index = 0; index < statuses.size(); ++index) {
+        if (robot.addStatus(statuses[index]->clone())) {
+            appliedIndices.push_back(index);
+        }
+    }
+    if (appliedIndices.empty()) {
+        return;
     }
 
     static std::mt19937 generator(std::random_device{}());
-    std::uniform_int_distribution<std::size_t> choice(0, statuses.size() - 1);
-    statuses.erase(statuses.begin() + choice(generator));
+    std::uniform_int_distribution<std::size_t> choice(0, appliedIndices.size() - 1);
+    std::size_t index = appliedIndices[choice(generator)];
+    statuses.erase(statuses.begin() + index);
 }

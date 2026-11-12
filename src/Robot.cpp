@@ -9,7 +9,8 @@
 #include <limits>
 #include <stdexcept>
 
-Robot::Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team)
+Robot::Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team,
+             bool withInventory)
     : health(maxHealth),
       maxHealth(maxHealth),
       attack(attack),
@@ -35,6 +36,12 @@ Robot::Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank,
 
     if (experienceToNextRank <= 0) {
         throw std::invalid_argument("Experience threshold must be positive");
+    }
+    if (withInventory) {
+        if (team != Team::PLAYER) {
+            throw std::invalid_argument("Enemy cannot have an inventory");
+        }
+        inventory = std::make_unique<Inventory>();
     }
 }
 
@@ -67,7 +74,7 @@ void Robot::interactWith(Robot& target) {
     if (team == target.getTeam()) {
         target.heal(GameConstants::HEAL_AMOUNT);
     } else {
-        target.takeDamage(attack);
+        target.takeDamage(getAttack());
     }
 }
 
@@ -145,20 +152,27 @@ bool Robot::spendEnergy(int amount) {
     return true;
 }
 
-void Robot::addStatus(std::unique_ptr<Status> status) {
+bool Robot::addStatus(std::unique_ptr<Status> status) {
     if (!status) {
         throw std::invalid_argument("Status cannot be null");
     }
     if (!isAlive() || status->isExpired()) {
-        return;
+        return false;
+    }
+    if (!status->onApply(*this)) {
+        return false;
+    }
+    if (status->isExpired()) {
+        return true;
     }
     for (auto& current : statuses) {
         if (current->getType() == status->getType()) {
             current->merge(*status);
-            return;
+            return true;
         }
     }
     statuses.push_back(std::move(status));
+    return true;
 }
 
 bool Robot::canMove() const {
@@ -217,4 +231,35 @@ void Robot::removeExpiredStatuses() {
             ++index;
         }
     }
+}
+
+int Robot::getAttackBonus() const {
+    int bonus = 0;
+    for (const auto& status : statuses) {
+        bonus += status->getAttackBonus();
+    }
+    return bonus;
+}
+
+int Robot::getAttackBoostTurnsLeft() const {
+    for (const auto& status : statuses) {
+        if (status->getType() == StatusType::ATTACK_BOOST) {
+            return status->getValue();
+        }
+    }
+    return 0;
+}
+
+Inventory& Robot::getInventory() {
+    if (!inventory) {
+        throw std::logic_error("Robot has no inventory");
+    }
+    return *inventory;
+}
+
+const Inventory& Robot::getInventory() const {
+    if (!inventory) {
+        throw std::logic_error("Robot has no inventory");
+    }
+    return *inventory;
 }

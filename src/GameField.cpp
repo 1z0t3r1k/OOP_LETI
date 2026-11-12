@@ -11,6 +11,7 @@
 #include "Overload.h"
 #include "Shield.h"
 #include "Slow.h"
+#include "ItemPickup.h"
 
 #include <random>
 
@@ -217,7 +218,8 @@ bool GameField::teleportRobot(std::size_t robotId, int x, int y) {
 void GameField::generateStatuses() {
     static std::mt19937 generator(std::random_device{}());
     std::uniform_int_distribution<int> chance(0, 99);
-    std::uniform_int_distribution<int> statusChoice(0, 3);
+    std::uniform_int_distribution<int> statusChoice(0, 4);
+    std::uniform_int_distribution<int> itemChoice(0, 2);
 
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
@@ -247,6 +249,9 @@ void GameField::generateStatuses() {
                         break;
                     case 3:
                         cell.addStatus(std::make_unique<Shield>(GameConstants::CELL_SHIELD_STRENGTH));
+                        break;
+                    case 4:
+                        cell.addStatus(std::make_unique<ItemPickup>(static_cast<ItemType>(itemChoice(generator))));
                         break;
                 }
             }
