@@ -23,6 +23,7 @@ namespace GameConstants {
     constexpr int ENEMY_SPEED = 2;
 
     // Game rules
+    constexpr int RANDOM_LEVEL_COUNT = 5;
     constexpr int INITIAL_XP_THRESHOLD = 100;
     constexpr int XP_PER_KILL = 25;
     constexpr int ENERGY_RESTORE = 5;

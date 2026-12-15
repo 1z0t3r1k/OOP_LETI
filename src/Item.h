@@ -12,6 +12,6 @@ public:
     virtual ItemType getType() const = 0;
     virtual const char* getName() const = 0;
     virtual bool apply(Robot& robot) = 0;
-};
 
-std::unique_ptr<Item> createItem(ItemType type);
+    static std::unique_ptr<Item> create(ItemType type);
+};

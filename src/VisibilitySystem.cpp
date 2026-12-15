@@ -2,13 +2,14 @@
 // Created by user on 04.11.2026.
 //
 
-#include "src/VisibilitySystem.h"
+#include "VisibilitySystem.h"
 
 #include <cstdlib>
 #include <stdexcept>
 
 VisibilitySystem::VisibilitySystem(int width, int height)
-    : width(width), height(height) {
+    : width(width),
+      height(height) {
 
     if (width <= 0 || height <= 0) {
         throw std::invalid_argument("Invalid visibility field size");
@@ -18,12 +19,9 @@ VisibilitySystem::VisibilitySystem(int width, int height)
     discovered.assign(height, std::vector<bool>(width, false));
 }
 
-void VisibilitySystem::update(
-    const std::pair<int, int>& playerPosition,
-    int range
-) {
-    if (playerPosition.first < 0 || playerPosition.first >= width ||
-        playerPosition.second < 0 || playerPosition.second >= height) {
+void VisibilitySystem::update(const std::pair<int, int>& playerPosition, int range) {
+    if (playerPosition.first < 0 || playerPosition.first >= width || playerPosition.second < 0 ||
+        playerPosition.second >= height) {
         throw std::out_of_range("Player position is outside the visibility field");
     }
     if (range < 0) {
@@ -32,9 +30,7 @@ void VisibilitySystem::update(
 
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
-            bool inRange =
-                std::abs(x - playerPosition.first) <= range &&
-                std::abs(y - playerPosition.second) <= range;
+            bool inRange = std::abs(x - playerPosition.first) <= range && std::abs(y - playerPosition.second) <= range;
 
             visible[y][x] = inRange;
 

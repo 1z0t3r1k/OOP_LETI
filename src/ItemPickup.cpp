@@ -9,7 +9,7 @@ bool ItemPickup::onApply(Robot& robot) {
     if (!robot.hasInventory()) {
         return false;
     }
-    robot.getInventory().addItem(createItem(itemType));
+    robot.getInventory().addItem(Item::create(itemType));
     active = false;
     return true;
 }

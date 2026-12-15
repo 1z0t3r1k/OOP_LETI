@@ -8,7 +8,9 @@
 #include <random>
 #include <stdexcept>
 
-Cell::Cell(bool walkable) : walkable(walkable) {}
+Cell::Cell(bool walkable)
+    : walkable(walkable) {
+}
 
 void Cell::setWalkable(bool walkable) {
     this->walkable = walkable;

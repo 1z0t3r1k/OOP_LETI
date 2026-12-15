@@ -2,7 +2,8 @@
 
 #include <stdexcept>
 
-Slow::Slow(int duration) : turnsLeft(duration) {
+Slow::Slow(int duration)
+    : turnsLeft(duration) {
     if (duration <= 0) {
         throw std::invalid_argument("Slow duration must be positive");
     }

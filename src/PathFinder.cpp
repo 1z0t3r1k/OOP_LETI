@@ -4,25 +4,19 @@
 
 #include <array>
 
-
 #include "GameField.h"
-#include "Pathfinder.h"
+#include "PathFinder.h"
 
 #include <queue>
 #include <vector>
 
-bool Pathfinder::inBound(int x, int y, int width, int height) const {
-    return x >= 0 && x < width && y >= 0 && y < height;
-}
-
-std::optional<std::pair<int, int>> Pathfinder::findNextStep(const GameField &field, std::pair<int, int> start,
+std::optional<std::pair<int, int>> Pathfinder::findNextStep(const GameField& field, std::pair<int, int> start,
                                                             std::pair<int, int> goal) const {
 
     int width = field.getWidth();
     int height = field.getHeight();
 
-    if (!inBound(start.first, start.second, width, height) || !inBound(goal.first, goal.second, width, height) ||
-        start == goal) {
+    if (!field.isInside(start.first, start.second) || !field.isInside(goal.first, goal.second) || start == goal) {
         return std::nullopt;
     }
 
@@ -31,7 +25,7 @@ std::optional<std::pair<int, int>> Pathfinder::findNextStep(const GameField &fie
     std::array<std::array<int, 2>, 4> directions = {{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
 
     std::vector<std::vector<std::optional<std::pair<int, int>>>> parents(
-            height, std::vector<std::optional<std::pair<int, int>>>(width, std::nullopt));
+        height, std::vector<std::optional<std::pair<int, int>>>(width, std::nullopt));
 
     queue.push(start);
     parents[start.second][start.first] = start;
@@ -42,11 +36,11 @@ std::optional<std::pair<int, int>> Pathfinder::findNextStep(const GameField &fie
         int x = current.first;
         int y = current.second;
 
-        for (auto direction: directions) {
+        for (auto direction : directions) {
             int nx = x + direction[0];
             int ny = y + direction[1];
 
-            if (!inBound(nx, ny, width, height)) {
+            if (!field.isInside(nx, ny)) {
                 continue;
             }
 

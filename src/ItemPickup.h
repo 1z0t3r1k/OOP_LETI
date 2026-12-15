@@ -9,7 +9,9 @@ private:
     bool active = true;
 
 public:
-    explicit ItemPickup(ItemType itemType) : itemType(itemType) {}
+    explicit ItemPickup(ItemType itemType)
+        : itemType(itemType) {}
+    ItemType getItemType() const { return itemType; }
     StatusType getType() const override { return StatusType::ITEM_PICKUP; }
     const char* getName() const override { return "Item pickup"; }
     int getValue() const override { return active ? 1 : 0; }

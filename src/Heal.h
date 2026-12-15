@@ -9,6 +9,8 @@
 
 class Heal : public Ability {
 private:
+    friend class GameSave;
+
     int healingAmount;
     int energyCost;
 

@@ -7,15 +7,13 @@
 
 class RobotFactory {
 private:
-    // TODO раз в Robot не хранит координаты, то и RobotFactory логично не хранить координаты, так как эти объекты примерно на одном уровне
-    // int x;
-    // int y;
     int spawnPeriod;
+    int enemyRank;
 
 public:
-    RobotFactory(int x, int y, int spawnPeriod);
-
-    RobotFactory(int spawnPeriod);
+    explicit RobotFactory(int spawnPeriod, int enemyRank = 1);
+    int getEnemyRank() const { return enemyRank; }
+    int getSpawnPeriod() const { return spawnPeriod; }
     bool shouldSpawn(int turn) const;
 };
 

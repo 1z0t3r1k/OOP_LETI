@@ -24,6 +24,8 @@ enum class GameStatus { IN_PROGRESS, WON, LOST };
 
 class Game : public AbilityWorld {
 private:
+    friend class GameSave;
+
     GameField field;
     VisibilitySystem visibilitySystem;
     Pathfinder pathfinder;
@@ -39,12 +41,12 @@ private:
 
     std::string lastEvent;
 
-    const Robot& getRobot(std::size_t robotId) const;
+    explicit Game(GameField initialField);
     Robot& getRobot(std::size_t robotId);
 
     MoveResult moveRobot(std::size_t robotId, int newX, int newY);
-    bool hasLivingEnemies() const;
-    void processEnemiesTurn();
+    void placePlayer();
+    void processNpcTurns();
     std::vector<std::size_t> getRobotIds() const;
     void processRobotStatuses();
 
@@ -68,14 +70,14 @@ private:
 public:
     Game(int width, int height, std::unique_ptr<Ability> startingAbility = nullptr);
 
-    void addRobot(int x, int y, Team team);
-    MoveResult movePlayer(int newX, int newY);
+    void startNextLevel(int width, int height);
+    void addRobot(int x, int y, Team team, int rank = 1);
     GameStatus processPlayerMove(int newX, int newY);
     GameStatus finishTurn();
     const GameField& getField() const { return field; }
     std::size_t getPlayerId() const { return playerId; }
 
-    const Robot& getPlayer() const { return deadPlayer ? *deadPlayer : getRobot(playerId); }
+    const Robot& getPlayer() const { return deadPlayer ? *deadPlayer : getRobotById(playerId); }
 
     int getTurn() const { return turn; }
     GameStatus getStatus() const { return status; }
@@ -86,7 +88,7 @@ public:
 
     void makeBarrier(int x, int y);
 
-    void addFactory(int x, int y, int spawnPeriod);
+    void addFactory(int x, int y, int spawnPeriod, int enemyRank = 1);
     bool isFactoryAt(int x, int y) const;
 
     bool isVisible(int x, int y) const;
@@ -96,7 +98,6 @@ public:
 
     int getMovementPointsLeft() const { return movementPointsLeft; };
 
-    // Valid until this robot is removed or Game is destroyed; an unknown ID throws.
     const Robot& getRobotById(std::size_t robotId) const;
 
     bool usePlayerAbility(std::size_t abilityIndex, int targetX, int targetY);
@@ -104,7 +105,7 @@ public:
     int getPendingRankRewards() const;
     bool learnPlayerAbility(std::unique_ptr<Ability> ability);
     bool upgradePlayerAbility(std::size_t abilityIndex);
-    void generateCellStatuses();
+    void generateCellStatuses(std::optional<int> cellCount = std::nullopt);
     void addCellStatus(int x, int y, std::unique_ptr<Status> status);
 };
 

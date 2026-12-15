@@ -1,7 +1,13 @@
 #include "AbilityContext.h"
 #include "AbilityWorld.h"
 #include "AreaAttack.h"
+#include "Campaign.h"
+#include "ConsoleInput.h"
+#include "FixedLevels.h"
+#include "FilePalette.h"
+#include "RandomLevels.h"
 #include "Game.h"
+#include "GameSave.h"
 #include "GameConstants.h"
 #include "Heal.h"
 #include "RangedAttack.h"
@@ -18,7 +24,9 @@
 
 #include <algorithm>
 #include <climits>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -62,7 +70,6 @@ namespace {
         throw std::runtime_error("Expected exception was not thrown");
     }
 
-    // Observe robot destruction through an owned ability, without exposing Game internals.
     class TrackedAbility final : public Ability {
         int& destroyed;
     public:
@@ -77,7 +84,6 @@ namespace {
         bool canUpgrade() const override { return false; }
     };
 
-    // A test double to exercise the caster's lifetime, not a new gameplay ability.
     class SelfDamageAbility final : public Ability {
     public:
         const char* getName() const override { return "test self damage"; }
@@ -96,8 +102,8 @@ namespace {
         int destroyed = 0;
         Game game(30, 30);
         AbilityWorld& world = game;
-        game.addRobot(2, 1, Team::ENEMY); // 1
-        game.addRobot(20, 20, Team::ENEMY); // 2
+        game.addRobot(2, 1, Team::ENEMY);
+        game.addRobot(20, 20, Team::ENEMY);
         world.getAbilityCaster(1).addAbility(std::make_unique<TrackedAbility>(destroyed));
         const Robot* survivor = &game.getRobotById(2);
         const Robot* player = &game.getPlayer();
@@ -116,7 +122,7 @@ namespace {
         expectThrow<std::invalid_argument>([&] { game.addRobot(1, 1, Team::ENEMY); });
         game.addRobot(0, 28, Team::PLAYER);
         check(game.getField().getRobotAt(0, 28).value() == 33, "Failed placement changed ID counter");
-        check(game.getEnemiesRemaining() == 32, "Failed placement left a ghost robot");
+        check(game.getEnemiesRemaining() == 31, "Failed placement left a ghost enemy");
     }
 
     void damageAndVictory() {
@@ -167,7 +173,7 @@ namespace {
     void originalOrderAndAllies() {
         Game game(10, 10);
         AbilityWorld& world = game;
-        game.addRobot(9, 9, Team::ENEMY); // Make a hole before the next two IDs.
+        game.addRobot(9, 9, Team::ENEMY);
         game.addRobot(2, 1, Team::ENEMY);
         game.addRobot(1, 2, Team::PLAYER);
         check(world.dealDamage(0, 9, 9, 100), "Prepare ID hole");
@@ -181,7 +187,7 @@ namespace {
         AbilityWorld& allyWorld = allies;
         allies.addRobot(3, 1, Team::PLAYER);
         allyWorld.getAbilityCaster(0).takeDamage(20);
-        check(allies.getEnemiesRemaining() == 1, "Original ally counting changed");
+        check(allies.getEnemiesRemaining() == 0, "An ally must not count as an enemy");
         check(allies.finishTurn() == GameStatus::IN_PROGRESS, "Original ally game status changed");
         check(allies.getPlayer().getHealth() == 90, "Ally movement/healing changed");
         check(allies.getField().getRobotPosition(1) == std::pair<int,int>{2,1}, "Ally did not move");
@@ -194,7 +200,9 @@ namespace {
             for (int h = 5; h <= 30; ++h) {
                 Game game(w, h);
                 AbilityWorld& world = game;
-                game.addRobot(1, 3, Team::PLAYER); // Preserve the starting layout.
+                game.addRobot(0, 0, Team::ENEMY);
+                game.makeBarrier(0, 1);
+                game.makeBarrier(1, 0);
                 game.makeBarrier(2, 1); game.makeBarrier(2, 2); game.makeBarrier(2, 3);
                 game.addFactory(w - 2, h - 2, 3);
                 check(game.finishTurn() == GameStatus::IN_PROGRESS, "Factory turn 1");
@@ -224,7 +232,7 @@ namespace {
         blocked.finishTurn();
         check(blocked.getEnemiesRemaining() == 1, "Blocked factory spawned");
         expectThrow<std::invalid_argument>([&] { blocked.addFactory(3,3,1); });
-        blocked.finishTurn(); // Failed factory must not leave a factory/position mismatch.
+        blocked.finishTurn();
     }
 
     void movementAndVisibility() {
@@ -261,7 +269,7 @@ namespace {
         check(game.usePlayerAbility(0, 999, 999), "Heal at full health must create a shield");
         check(player.getEnergy() == 35 && findStatus(player, StatusType::SHIELD)->getValue() == 20,
               "Full-health heal shield/cost");
-        player.takeDamage(20); // Consume the shield before checking the original healing scenarios.
+        player.takeDamage(20);
         player.restoreEnergy(15);
         player.takeDamage(50);
         check(game.usePlayerAbility(0, 999, 999), "Self heal incorrectly uses target");
@@ -287,7 +295,7 @@ namespace {
         check(!game.usePlayerAbility(1, 2, 1), "Repeated ranged kill");
         check(player.getExperience() == 25, "Repeated ranged XP");
 
-        game.addRobot(2,1,Team::ENEMY); // New ID must remain distinct after the ranged kill.
+        game.addRobot(2,1,Team::ENEMY);
         player.restoreEnergy(50);
         player.getAbility(1).upgrade();
         check(game.usePlayerAbility(1,2,1), "Upgraded ranged attack");
@@ -295,7 +303,7 @@ namespace {
 
         Game ranks(10,10);
         AbilityWorld& rankWorld = ranks;
-        ranks.addRobot(9,9,Team::PLAYER); // Keep the game active through all four kills.
+        ranks.addRobot(9,9,Team::ENEMY);
         for (int i = 0; i < 4; ++i) {
             ranks.addRobot(2,1,Team::ENEMY);
             check(rankWorld.dealDamage(0,2,1,100), "XP kill");
@@ -438,7 +446,7 @@ namespace {
     void upgradedAbilityEffects() {
         Game area(10, 10, std::make_unique<AreaAttack>());
         AbilityWorld& areaWorld = area;
-        area.addRobot(3, 1, Team::ENEMY); // Distance 2.
+        area.addRobot(3, 1, Team::ENEMY);
         check(!area.usePlayerAbility(0, 0, 0), "Base area radius changed");
         areaWorld.getAbilityCaster(0).gainExperience(100);
         check(area.upgradePlayerAbility(0), "Could not upgrade area radius");
@@ -658,12 +666,14 @@ namespace {
 
         Game victory(10, 10);
         victory.addRobot(3, 1, Team::ENEMY);
+        victory.addFactory(8, 8, 1);
         static_cast<AbilityWorld&>(victory).getAbilityCaster(1).takeDamage(45);
         victory.addCellStatus(2, 1, std::make_unique<Burning>(1));
         check(victory.finishTurn() == GameStatus::WON, "Burning did not resolve enemy death and victory");
         check(!victory.getField().getRobotAt(2, 1) && victory.getPlayer().getExperience() == 0,
               "Environment death left a placement or granted player XP");
         expectThrow<std::out_of_range>([&] { victory.getRobotById(1); });
+        check(victory.getEnemiesRemaining() == 0, "Factory spawned after the level ended");
 
         Game defeat(10, 10);
         defeat.addRobot(9, 9, Team::ENEMY);
@@ -847,9 +857,9 @@ namespace {
         expectThrow<std::invalid_argument>([] { Robot enemy(50, 10, 50, 100, Team::ENEMY, true); });
 
         Inventory& inventory = player.getInventory();
-        inventory.addItem(createItem(ItemType::HEALTH));
-        inventory.addItem(createItem(ItemType::ENERGY));
-        inventory.addItem(createItem(ItemType::ATTACK));
+        inventory.addItem(Item::create(ItemType::HEALTH));
+        inventory.addItem(Item::create(ItemType::ENERGY));
+        inventory.addItem(Item::create(ItemType::ATTACK));
         expectThrow<std::invalid_argument>([&] { inventory.addItem(nullptr); });
         check(!game.usePlayerItem(99) && inventory.getItemCount() == 3, "Invalid slot consumed an item");
         check(!game.usePlayerItem(0) && inventory.getItemCount() == 3, "Full HP consumed a health item");
@@ -1038,6 +1048,83 @@ namespace {
               game.getField().getCellStatusCount(1, 1) == 1, "Rendering mutated game state or applied cell effects");
     }
 
+    void customDisplay() {
+        const char* modes[] = {"standard", "enemies", "walls", "statuses"};
+        const char* cells[] = {"unknown", "empty", "player", "ally", "enemy", "wall", "factory", "slow", "status"};
+        const char* symbols[] = {"?.@+x#F:!", "?.@+X#F:!", "?.@+x%H:!", "?.@+x#F:$"};
+        const int colors[4][9] = {
+            {0, 0, 92, 92, 0, 0, 0, 0, 0},
+            {0, 0, 0, 0, 91, 0, 0, 0, 0},
+            {0, 0, 0, 0, 0, 93, 93, 0, 0},
+            {0, 0, 0, 0, 0, 0, 0, 0, 95}
+        };
+        std::ostringstream file;
+        for (int mode = 0; mode < 4; ++mode) {
+            for (int cell = 0; cell < 9; ++cell) {
+                file << modes[mode] << ' ' << cells[cell] << ' ' << symbols[mode][cell] << ' '
+                     << colors[mode][cell] << '\n';
+            }
+        }
+
+        std::istringstream config(file.str());
+        Renderer<FilePalette> renderer{FilePalette(config)};
+        Game game(10, 10);
+        game.addRobot(2, 1, Team::ENEMY);
+        game.addRobot(1, 2, Team::PLAYER);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.makeBarrier(0, 1);
+        game.makeBarrier(9, 8);
+        game.addFactory(3, 0, 3);
+        game.makeCellSlow(0, 0);
+        game.addCellStatus(0, 2, std::make_unique<Shield>(20));
+        game.addCellStatus(1, 1, std::make_unique<Burning>(3));
+        game.addCellStatus(9, 7, std::make_unique<Burning>(3));
+
+        std::string standard = renderer.render(game);
+        check(standard.find("\x1b[92m@\x1b[0m") != std::string::npos &&
+              standard.find("\x1b[92m+\x1b[0m") != std::string::npos &&
+              renderedBoard(standard, 10).find("|:.") != std::string::npos,
+              "Custom player, ally or slow terrain appearance");
+
+        renderer.nextMode();
+        std::string enemies = renderer.render(game);
+        std::string board = renderedBoard(enemies, 10);
+        check(enemies.find("\x1b[91mX\x1b[0m") != std::string::npos &&
+              std::count(board.begin(), board.end(), 'X') == 1, "Custom enemies revealed a hidden robot");
+
+        renderer.nextMode();
+        std::string walls = renderer.render(game);
+        board = renderedBoard(walls, 10);
+        check(walls.find("\x1b[93m%\x1b[0m") != std::string::npos &&
+              walls.find("\x1b[93mH\x1b[0m") != std::string::npos &&
+              std::count(board.begin(), board.end(), '%') == 1, "Custom wall or factory appearance");
+
+        renderer.nextMode();
+        std::string statuses = renderer.render(game);
+        board = renderedBoard(statuses, 10);
+        check(statuses.find("\x1b[95m$\x1b[0m") != std::string::npos &&
+              statuses.find("\x1b[95m@\x1b[0m") != std::string::npos &&
+              statuses.find("$ - Cell with statuses") != std::string::npos &&
+              std::count(board.begin(), board.end(), '$') == 1, "Custom status color, glyph or legend");
+
+        renderer.nextMode();
+        check(renderer.render(game) == standard && game.getPlayer().getStatusCount() == 0 &&
+              game.getField().getCellStatusCount(1, 1) == 1, "Custom renderer changed the game or mode cycle");
+
+        const std::string valid = file.str();
+        const std::string invalid[] = {
+            valid.substr(0, valid.find("statuses status")),
+            valid + "standard player @ 92\n",
+            "standard empty . 200\n" + valid,
+            "standard empty .. 0\n" + valid,
+            "night player @ 92\n" + valid
+        };
+        for (const auto& entry : invalid) {
+            std::istringstream badConfig(entry);
+            expectThrow<std::runtime_error>([&] { FilePalette palette(badConfig); });
+        }
+    }
+
     void displayVisibilityAndCellChanges() {
         Game game(10, 10);
         game.makeBarrier(0, 1);
@@ -1072,6 +1159,272 @@ namespace {
         check(renderer.render(consumed).find("\x1b[96m") == std::string::npos &&
               consumed.getPlayer().getStatusCount() == 1, "Consumed cell remained highlighted or active shield was lost");
     }
+
+    void controlBindings() {
+        using Type = Command::Type;
+        ConsoleInput input;
+        auto move = input.commandForKey('W');
+        check(move && move->type == Type::MOVE_UP && input.getKeyName(Type::END_TURN) == "SPACE",
+              "Default key decoding and labels");
+
+        const std::string custom = R"(move_up P
+move_down T
+move_left J
+move_right K
+end_turn E
+inventory N
+change_view C
+main_menu X
+save F
+load L
+ability_1 Z
+ability_2 2
+ability_3 3
+ability_4 4
+ability_5 5
+ability_6 6
+ability_7 7
+ability_8 8
+ability_9 9
+)";
+        std::istringstream customConfig(custom);
+        check(input.loadBindings(customConfig), "Valid remapping was rejected");
+        auto ability = input.commandForKey('z');
+        check(ability && ability->type == Type::USE_ABILITY && ability->abilityIndex == 0, "Ability command payload");
+
+        move = input.commandForKey('p');
+        check(input.getKeyName(Type::USE_ABILITY, 0) == "Z" && !input.commandForKey('1') &&
+              move && move->type == Type::MOVE_UP, "Bindings and labels disagree");
+
+        const std::string invalidConfigs[] = {
+            "",
+            custom.substr(0, custom.find("ability_9")),
+            custom + "move_up U\n",
+            custom + "unknown U\n",
+            custom + "extra\n",
+            std::string(custom).replace(custom.find("move_down T"), 11, "move_down p"),
+            std::string(custom).replace(custom.find("move_down T"), 11, "move_down ENTER")
+        };
+        for (const auto& invalid : invalidConfigs) {
+            std::istringstream validConfig(custom);
+            check(input.loadBindings(validConfig), "Cannot reload a valid configuration");
+            std::istringstream invalidConfig(invalid);
+            check(!input.loadBindings(invalidConfig), "Invalid controls file accepted");
+            check(input.getKeyName(Type::MOVE_UP) == "W" && input.getKeyName(Type::MAIN_MENU) == "Q" &&
+                  !input.commandForKey('p'), "Fallback left custom controls enabled");
+        }
+    }
+
+    void clearEnemies(Game& game) {
+        AbilityWorld& world = game;
+        const GameField& field = game.getField();
+        for (int y = 0; y < field.getHeight(); ++y) {
+            for (int x = 0; x < field.getWidth(); ++x) {
+                const Robot* robot = world.findRobotAt(x, y);
+                if (robot && robot->getTeam() == Team::ENEMY) {
+                    check(world.dealDamage(game.getPlayerId(), x, y, robot->getHealth()), "Enemy kill failed");
+                }
+            }
+        }
+        check(game.getStatus() == GameStatus::WON, "The last enemy must end the level");
+    }
+
+    void gameSaveRoundTrip() {
+        const std::filesystem::path path = "test-game.save";
+        GameSave saveFile(path);
+        Game game(9, 7, std::make_unique<Teleport>());
+        AbilityWorld& world = game;
+        Robot& player = world.getAbilityCaster(game.getPlayerId());
+        game.addRobot(2, 1, Team::ENEMY);
+        game.addRobot(6, 2, Team::ENEMY, 2);
+        game.addRobot(0, 6, Team::PLAYER);
+        check(world.dealDamage(0, 2, 1, 100), "Set up a gap in robot IDs");
+        player.gainExperience(210);
+        check(game.upgradePlayerAbility(0) && game.learnPlayerAbility(std::make_unique<Heal>()), "Rank rewards");
+        check(game.usePlayerAbility(0, 1, 5), "Move far enough to discover new map cells");
+        game.processPlayerMove(1, 4);
+        player.takeDamage(17);
+        player.addStatus(std::make_unique<Burning>(3, 2));
+        player.addStatus(std::make_unique<Shield>(9));
+        player.getInventory().addItem(std::make_unique<AttackItem>());
+        check(game.usePlayerItem(0), "Apply an active attack bonus");
+        game.addFactory(7, 5, 2, 3);
+        game.makeBarrier(8, 1);
+        game.makeCellSlow(2, 3);
+        game.addCellStatus(4, 4, std::make_unique<Burning>(2, 0));
+        game.addCellStatus(4, 4, std::make_unique<ItemPickup>(ItemType::ENERGY));
+
+        saveFile.save(game, GameMode::FIXED, 1, 42);
+        player.getInventory().addItem(std::make_unique<HealthItem>());
+        player.getInventory().addItem(std::make_unique<AttackItem>());
+        saveFile.save(game, GameMode::FIXED, 1, 42);
+
+        SavedGame saved = saveFile.load();
+        Game& restored = saved.game;
+        check(saved.mode == GameMode::FIXED && saved.level == 1 && saved.seed == 42, "Save metadata");
+        check(Renderer().render(game) == Renderer().render(restored), "Different screen after loading");
+        check(restored.isDiscovered(2, 0) && !restored.isVisible(2, 0) && restored.isFactoryAt(8, 6) &&
+              !restored.getField().isWalkable(8, 1) && restored.getField().getMovementCost(2, 3) == 2,
+              "Fog, terrain or factory changed");
+        check(restored.getField().getRobotPosition(2) == std::pair<int, int>{6, 2} &&
+              restored.getRobotById(2).getRank() == 2 && restored.getRobotById(3).getTeam() == Team::PLAYER,
+              "NPC positions, identities or rank changed");
+        expectThrow<std::out_of_range>([&] { restored.getRobotById(1); });
+        const Status* burning = findStatus(restored.getPlayer(), StatusType::BURNING);
+        check(burning && burning->getDamageSource() == 2 &&
+              restored.getField().getCellStatus(4, 4, 0).getDamageSource() == 0 &&
+              dynamic_cast<const ItemPickup&>(restored.getField().getCellStatus(4, 4, 1)).getItemType() ==
+                  ItemType::ENERGY, "Burn attribution or cell item was lost");
+        check(restored.getPlayer().getAbility(0).getEnergyCost() == 10 && restored.getPendingRankRewards() == 0 &&
+              restored.getPlayer().getInventory().getItem(1).getType() == ItemType::ATTACK,
+              "Upgrades, claimed rewards or inventory changed");
+
+        check(restored.finishTurn() == GameStatus::IN_PROGRESS && restored.getTurn() == 2, "Resume the same turn");
+        check(restored.finishTurn() == GameStatus::IN_PROGRESS && restored.getRobotById(4).getRank() == 3,
+              "The factory schedule, rank or next robot ID changed");
+
+        Campaign<FixedLevels> campaign(FixedLevels("levels.txt"));
+        int levels = 0;
+        auto result = campaign.resume(restored, saved.level, [&](Game& current, int level) {
+            ++levels;
+            if (level == 1) {
+                check(current.getTurn() == 3 && current.getEnemiesRemaining() == 2,
+                      "Resuming a campaign regenerated its current level");
+            } else {
+                check(current.getField().getWidth() == 8 && current.getTurn() == 1,
+                      "The next fixed level did not start");
+            }
+            clearEnemies(current);
+            return true;
+        });
+        check(result == CampaignResult::WON && levels == 2, "Continue from a loaded campaign");
+
+        {
+            std::ofstream corrupt(path, std::ios::app);
+            corrupt << "extra";
+        }
+        expectThrow<std::runtime_error>([&] { saveFile.load(); });
+        {
+            std::ofstream corrupt(path);
+            corrupt << "ROBOT_ARENA 1\n1 1 42\n9 7";
+        }
+        expectThrow<std::runtime_error>([&] { saveFile.load(); });
+        check(game.getStatus() == GameStatus::IN_PROGRESS && game.getPlayer().getHealth() == 103 &&
+              game.getTurn() == 1, "A failed load modified a running game");
+        std::filesystem::remove(path);
+    }
+
+    void invalidFixedFactories() {
+        const std::filesystem::path path = "test-factories.txt";
+        {
+            std::ofstream file(path);
+            file << "6 6\n"
+                    ".....E\n"
+                    "......\n"
+                    "..F...\n"
+                    ".F....\n"
+                    "......\n"
+                    "......\n";
+        }
+        expectThrow<std::runtime_error>([&] { FixedLevels levels(path); });
+        std::filesystem::remove(path);
+    }
+
+    void fixedCampaignAndPlayerState() {
+        FixedLevels levels("levels.txt");
+        check(levels.hasLevel(2) && !levels.hasLevel(3), "Level count must come from the file");
+        Campaign<FixedLevels> campaign(std::move(levels));
+        const Robot* firstPlayer = nullptr;
+        const Ability* firstAbility = nullptr;
+        int playedLevels = 0;
+
+        auto result = campaign.run(std::make_unique<Teleport>(), [&](Game& game, int level) {
+            ++playedLevels;
+            const Robot& player = game.getPlayer();
+            check(game.getTurn() == 1 && game.getMovementPointsLeft() == player.getSpeed(), "Fresh turn state");
+            check(game.getField().getRobotPosition(game.getPlayerId()) == std::pair<int, int>{1, 1},
+                  "Player was not moved to the new spawn");
+
+            if (level == 1) {
+                check(game.getField().getWidth() == 9 && !game.getField().isWalkable(2, 1), "Fixed map one");
+                firstPlayer = &player;
+                firstAbility = &player.getAbility(0);
+                Robot& robot = static_cast<AbilityWorld&>(game).getAbilityCaster(game.getPlayerId());
+                robot.gainExperience(210);
+                check(game.upgradePlayerAbility(0), "Upgrade teleport");
+                check(game.learnPlayerAbility(std::make_unique<RangedAttack>()), "Learn second ability");
+                check(game.usePlayerAbility(0, 1, 4), "Teleport to the health pickup");
+                check(player.getInventory().getItemCount() == 1 && player.getEnergy() == 40, "Level one setup");
+                robot.takeDamage(17);
+                robot.addStatus(std::make_unique<Burning>(3));
+                game.addRobot(0, 0, Team::PLAYER);
+                check(game.isDiscovered(0, 6), "First level discovery");
+            } else {
+                check(game.getField().getWidth() == 8 && !game.isDiscovered(0, 6), "Fixed map two and fresh fog");
+                check(player.getRank() == 3 && player.getExperience() == 85 && player.getHealth() == 103,
+                      "Player progress was lost");
+                check(&player == firstPlayer && &player.getAbility(0) == firstAbility &&
+                      player.getAbility(0).getEnergyCost() == 10 && player.hasAbility(AbilityType::RANGED_ATTACK),
+                      "Original player and ability instances must survive");
+                check(player.getEnergy() == 0 && player.getStatusCount() == 0, "Temporary player state survived");
+                check(player.getInventory().getItemCount() == 1 && game.getPendingRankRewards() == 0,
+                      "Inventory or claimed rank rewards were lost");
+                check(!game.getField().getRobotAt(0, 0), "Ally carried over from the previous level");
+            }
+            clearEnemies(game);
+            return true;
+        });
+        check(result == CampaignResult::WON && playedLevels == 2, "Fixed campaign victory");
+    }
+
+    void randomCampaigns() {
+        Campaign<RandomLevels<5>> finite(RandomLevels<5>{});
+        int playedLevels = 0;
+        auto result = finite.run(nullptr, [&](Game& game, int level) {
+            ++playedLevels;
+            const GameField& field = game.getField();
+            int statusCells = 0;
+            for (int y = 0; y < field.getHeight(); ++y) {
+                for (int x = 0; x < field.getWidth(); ++x) {
+                    if (field.getCellStatusCount(x, y) > 0) {
+                        check(field.isWalkable(x, y) && !field.getRobotAt(x, y), "Invalid status location");
+                        ++statusCells;
+                    }
+                    auto id = field.getRobotAt(x, y);
+                    if (id && *id != game.getPlayerId()) {
+                        check(game.getRobotById(*id).getRank() == level, "Wrong enemy rank for random level");
+                    }
+                }
+            }
+            check(statusCells == 4 + 2 * (level - 1), "Status cells must increase with difficulty");
+            clearEnemies(game);
+            return true;
+        });
+        check(result == CampaignResult::WON && playedLevels == 5, "Finite random campaign victory");
+
+        Campaign<RandomLevels<0>> endless(RandomLevels<0>{});
+        playedLevels = 0;
+        result = endless.run(nullptr, [&](Game& game, int level) {
+            ++playedLevels;
+            if (level < 7) {
+                clearEnemies(game);
+            } else {
+                Robot& player = static_cast<AbilityWorld&>(game).getAbilityCaster(game.getPlayerId());
+                player.takeDamage(player.getHealth() - 1);
+                player.addStatus(std::make_unique<Burning>(1));
+                check(game.finishTurn() == GameStatus::LOST, "Endless campaign defeat");
+            }
+            return true;
+        });
+        check(result == CampaignResult::LOST && playedLevels == 7, "Endless did not continue until defeat");
+
+        result = endless.run(std::make_unique<Heal>(), [](Game& game, int level) {
+            check(level == 1 && game.getPlayer().getRank() == 1 && game.getPlayer().getExperience() == 0 &&
+                  game.getPlayer().getEnergy() == game.getPlayer().getMaxEnergy(), "New game was not fresh");
+            return false;
+        });
+        check(result == CampaignResult::MENU, "Quit must return to the menu");
+    }
 }
 
 int main() {
@@ -1103,7 +1456,13 @@ int main() {
         {"inventory through movement, teleport, enemy movement and turns", inventoryGameEntryPoints},
         {"four display modes, colors, symbols and read-only rendering", displayModes},
         {"display modes preserve fog, discovered terrain and cell updates", displayVisibilityAndCellChanges},
-        {"numeric limits and rank rules", numericLimitsAndExperience}
+        {"custom display symbols, colors, fog and invalid files", customDisplay},
+        {"numeric limits and rank rules", numericLimitsAndExperience},
+        {"control file, remapping, duplicate rejection and default fallback", controlBindings},
+        {"save round trip, campaign resume and corrupted files", gameSaveRoundTrip},
+        {"reject overlapping factories in a fixed level", invalidFixedFactories},
+        {"fixed campaign, player instance and level transition", fixedCampaignAndPlayerState},
+        {"random campaign difficulty, endless defeat and new game", randomCampaigns}
     };
     for (const auto& [name, run] : tests) {
         try { run(); std::cout << "PASS: " << name << '\n'; }

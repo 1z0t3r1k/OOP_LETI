@@ -36,9 +36,9 @@ bool RangedAttack::apply(AbilityContext& context, int targetX, int targetY) {
         return false;
     }
 
-    return context.dealDamage(targetX, targetY, damage,
-                              std::make_unique<Burning>(GameConstants::RANGED_ATTACK_BURNING_DURATION,
-                                                        context.getCasterId()));
+    return context.dealDamage(
+        targetX, targetY, damage,
+        std::make_unique<Burning>(GameConstants::RANGED_ATTACK_BURNING_DURATION, context.getCasterId()));
 }
 
 void RangedAttack::upgrade() {

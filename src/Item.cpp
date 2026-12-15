@@ -7,7 +7,7 @@
 
 Item::~Item() = default;
 
-std::unique_ptr<Item> createItem(ItemType type) {
+std::unique_ptr<Item> Item::create(ItemType type) {
     switch (type) {
         case ItemType::HEALTH:
             return std::make_unique<HealthItem>();

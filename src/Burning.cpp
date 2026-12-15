@@ -4,7 +4,8 @@
 #include <stdexcept>
 
 Burning::Burning(int duration, std::optional<std::size_t> damageSource)
-    : turnsLeft(duration), damageSource(damageSource) {
+    : turnsLeft(duration),
+      damageSource(damageSource) {
     if (duration <= 0) {
         throw std::invalid_argument("Burning duration must be positive");
     }

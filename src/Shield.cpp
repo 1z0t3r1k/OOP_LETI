@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <stdexcept>
 
-Shield::Shield(int strength) : strength(strength) {
+Shield::Shield(int strength)
+    : strength(strength) {
     if (strength <= 0) {
         throw std::invalid_argument("Shield strength must be positive");
     }

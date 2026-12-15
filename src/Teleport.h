@@ -4,6 +4,8 @@
 
 class Teleport : public Ability {
 private:
+    friend class GameSave;
+
     int energyCost;
 
 public:

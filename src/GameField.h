@@ -17,18 +17,13 @@ private:
     int width;
     int height;
     std::vector<std::vector<Cell>> cells;
-    // TODO сделать отдельную структуру данных для хранения роботов и их позиций
-    // TODO или хранить все в одном векторе просто парой (robotId, robotPosition (x,y))
-    // std::vector<std::vector<std::optional<std::size_t>>> occupants;
-    // std::vector<std::optional<std::pair<int, int>>> robotPositions;
     std::vector<RobotPlacement> placements;
     std::vector<std::pair<int, int>> factoryPositions;
-
-    bool isInside(int x, int y) const;
 
 public:
     GameField(int width, int height);
 
+    bool isInside(int x, int y) const;
     bool isWalkable(int x, int y) const;
     void setWalkable(int x, int y, bool walkable);
     void placeRobot(std::size_t robotId, int x, int y);
@@ -38,7 +33,6 @@ public:
     std::optional<std::size_t> getRobotAt(int x, int y) const;
     bool isFactoryAt(int x, int y) const;
 
-
     int getWidth() const { return width; }
     int getHeight() const { return height; }
     std::pair<int, int> getRobotPosition(std::size_t robotId) const;
@@ -47,9 +41,10 @@ public:
     int getMovementCost(int x, int y) const;
     void setMovementCost(int x, int y, int cost);
     bool teleportRobot(std::size_t robotId, int x, int y);
-    void generateStatuses();
+    void generateStatuses(std::optional<int> cellCount = std::nullopt);
     void addCellStatus(int x, int y, std::unique_ptr<Status> status);
     std::size_t getCellStatusCount(int x, int y) const;
+    const Status& getCellStatus(int x, int y, std::size_t index) const;
     void applyCellStatuses(Robot& robot, int x, int y);
 };
 

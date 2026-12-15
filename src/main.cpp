@@ -1,13 +1,6 @@
-
-#include <cassert>
-#include <iostream>
-
-#include "GameField.h"
-#include "Pathfinder.h"
-
 #include "ConsoleApp.h"
 
-int main() {
-    ConsoleApp app;
+int main(int, char* argv[]) {
+    ConsoleApp app(std::filesystem::path(argv[0]).parent_path() / "levels.txt");
     app.run();
 }

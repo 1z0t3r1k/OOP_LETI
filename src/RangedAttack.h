@@ -8,6 +8,8 @@
 
 class RangedAttack : public Ability {
 private:
+    friend class GameSave;
+
     int range;
     int damage;
     int energyCost;

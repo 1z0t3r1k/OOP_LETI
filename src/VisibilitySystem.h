@@ -10,6 +10,8 @@
 
 class VisibilitySystem {
 private:
+    friend class GameSave;
+
     int width;
     int height;
 

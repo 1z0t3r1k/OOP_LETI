@@ -7,16 +7,14 @@
 #include "AbilityContext.h"
 #include "GameConstants.h"
 #include "Heal.h"
-#include "Pathfinder.h"
 #include "Teleport.h"
 
 #include <algorithm>
-#include <limits>
 #include <random>
 #include <stdexcept>
 
-Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
-    : field(width, height),
+Game::Game(GameField initialField)
+    : field(std::move(initialField)),
       visibilitySystem(field.getWidth(), field.getHeight()),
       status(GameStatus::IN_PROGRESS),
       nextRobotId(1),
@@ -24,7 +22,10 @@ Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
       turn(1),
       movementPointsLeft(0),
       rankRewardsUsed(0) {
+}
 
+Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
+    : Game(GameField(width, height)) {
     robots.emplace(playerId, std::make_unique<Robot>(GameConstants::PLAYER_HEALTH, GameConstants::PLAYER_ATTACK,
                                                      GameConstants::PLAYER_ENERGY, GameConstants::INITIAL_XP_THRESHOLD,
                                                      Team::PLAYER, true));
@@ -32,8 +33,28 @@ Game::Game(int width, int height, std::unique_ptr<Ability> startingAbility)
         getRobot(playerId).addAbility(std::move(startingAbility));
     }
 
-    field.placeRobot(playerId, 1, 1);
+    placePlayer();
+}
 
+void Game::startNextLevel(int width, int height) {
+    if (status != GameStatus::WON) {
+        throw std::logic_error("The current level must be won first");
+    }
+
+    field = GameField(width, height);
+    visibilitySystem = VisibilitySystem(field.getWidth(), field.getHeight());
+    std::erase_if(robots, [this](const auto& entry) { return entry.first != playerId; });
+    factories.clear();
+    getRobot(playerId).resetForNextLevel();
+
+    status = GameStatus::IN_PROGRESS;
+    turn = 1;
+    lastEvent.clear();
+    placePlayer();
+}
+
+void Game::placePlayer() {
+    field.placeRobot(playerId, 1, 1);
     movementPointsLeft = getPlayer().getSpeed();
 
     visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
@@ -43,12 +64,8 @@ Robot& Game::getRobot(std::size_t robotId) {
     return *robots.at(robotId);
 }
 
-const Robot& Game::getRobot(std::size_t robotId) const {
+const Robot& Game::getRobotById(std::size_t robotId) const {
     return *robots.at(robotId);
-}
-
-bool Game::hasLivingEnemies() const {
-    return getEnemiesRemaining() > 0;
 }
 
 void Game::handleRobotDeath(std::optional<std::size_t> killerId, std::size_t victimId) {
@@ -57,9 +74,7 @@ void Game::handleRobotDeath(std::optional<std::size_t> killerId, std::size_t vic
         return;
     }
 
-    const bool rewardPlayer =
-        killerId == playerId && killerId != victimId && getRobot(*killerId).getTeam() != victim->second->getTeam();
-
+    const bool enemyDefeated = victim->second->getTeam() == Team::ENEMY;
     field.removeRobot(victimId);
     if (victimId == playerId) {
         deadPlayer = std::move(victim->second);
@@ -68,25 +83,28 @@ void Game::handleRobotDeath(std::optional<std::size_t> killerId, std::size_t vic
 
     if (victimId == playerId) {
         status = GameStatus::LOST;
-    } else if (!hasLivingEnemies()) {
+    } else if (enemyDefeated && getEnemiesRemaining() == 0) {
         status = GameStatus::WON;
     }
 
-    if (rewardPlayer) {
-        getRobot(*killerId).gainExperience(GameConstants::XP_PER_KILL);
+    if (enemyDefeated && killerId == playerId) {
+        getRobot(playerId).gainExperience(GameConstants::XP_PER_KILL);
         lastEvent = "Enemy destroyed! +" + std::to_string(GameConstants::XP_PER_KILL) + " XP";
     }
 }
 
-void Game::addRobot(int x, int y, Team team) {
+void Game::addRobot(int x, int y, Team team, int rank) {
+    if (rank < 1) {
+        throw std::invalid_argument("Robot rank must be positive");
+    }
+
     std::size_t robotId = nextRobotId;
-    auto robot = std::make_unique<Robot>(
-        GameConstants::ENEMY_HEALTH,
-        GameConstants::ENEMY_ATTACK,
-        GameConstants::ENEMY_ENERGY,
-        GameConstants::INITIAL_XP_THRESHOLD,
-        team
-    );
+    auto robot = std::make_unique<Robot>(GameConstants::ENEMY_HEALTH, GameConstants::ENEMY_ATTACK,
+                                         GameConstants::ENEMY_ENERGY, GameConstants::INITIAL_XP_THRESHOLD, team);
+
+    if (rank > 1) {
+        robot->gainExperience((rank - 1) * GameConstants::INITIAL_XP_THRESHOLD);
+    }
 
     if (team == Team::ENEMY) {
         static std::mt19937 generator(std::random_device{}());
@@ -123,41 +141,31 @@ MoveResult Game::moveRobot(std::size_t robotId, int newX, int newY) {
 
     MoveResult result = field.moveRobot(robotId, newX, newY);
 
-    if (result != MoveResult::OCCUPIED) {
-        if (result == MoveResult::MOVED) {
-            field.applyCellStatuses(robot, newX, newY);
-        }
+    if (result == MoveResult::MOVED) {
+        field.applyCellStatuses(robot, newX, newY);
         if (robotId == playerId) {
-            lastEvent = result == MoveResult::MOVED ? "You moved." : "You hit a wall.";
+            lastEvent = "You moved.";
         }
-
+    }
+    if (result != MoveResult::OCCUPIED) {
         return result;
     }
 
     std::size_t targetId = field.getRobotAt(newX, newY).value();
     Robot& target = getRobot(targetId);
 
-    if (robotId == playerId && target.getTeam() != robot.getTeam()) {
-        lastEvent = "You attacked an enemy!";
-    } else if (robotId == playerId && target.getTeam() == robot.getTeam()) {
-        lastEvent = "You healed a friend!";
-    } else if (targetId == playerId && target.getTeam() != robot.getTeam()) {
-        lastEvent = "Enemy attacked you!";
+    const bool friendly = target.getTeam() == robot.getTeam();
+    if (robotId == playerId) {
+        lastEvent = friendly ? "You healed a friend!" : "You attacked an enemy!";
     } else {
-        lastEvent = "Friend healed you!";
+        lastEvent = friendly ? "Friend healed you!" : "Enemy attacked you!";
     }
 
-    if (target.getTeam() == robot.getTeam()) {
-        robot.interactWith(target);
-    } else {
-        dealDamage(robotId, newX, newY, robot.getAttack());
+    robot.interactWith(target);
+    if (!friendly) {
+        handleRobotDeath(robotId, targetId);
     }
-
     return result;
-}
-
-MoveResult Game::movePlayer(int newX, int newY) {
-    return moveRobot(playerId, newX, newY);
 }
 
 std::vector<std::size_t> Game::getRobotIds() const {
@@ -170,13 +178,10 @@ std::vector<std::size_t> Game::getRobotIds() const {
     return robotIds;
 }
 
-void Game::processEnemiesTurn() {
+void Game::processNpcTurns() {
     for (std::size_t id : getRobotIds()) {
         if (status == GameStatus::LOST) {
             return;
-        }
-        if (robots.find(id) == robots.end()) {
-            continue;
         }
         if (id == playerId || !getRobot(id).isAlive()) {
             continue;
@@ -189,10 +194,10 @@ void Game::processEnemiesTurn() {
                 return;
             }
 
-            auto enemyPosition = field.getRobotPosition(id);
+            auto npcPosition = field.getRobotPosition(id);
             auto playerPosition = field.getRobotPosition(playerId);
 
-            auto nextStep = pathfinder.findNextStep(field, enemyPosition, playerPosition);
+            auto nextStep = pathfinder.findNextStep(field, npcPosition, playerPosition);
 
             if (!nextStep.has_value()) {
                 break;
@@ -233,7 +238,7 @@ GameStatus Game::processPlayerMove(int newX, int newY) {
         lastEvent = "You are slowed and cannot move this turn.";
         return status;
     }
-    if (newX < 0 || newX >= field.getWidth() || newY < 0 || newY >= field.getHeight()) {
+    if (!field.isInside(newX, newY)) {
         lastEvent = "You hit the map boundary!";
         return status;
     }
@@ -245,7 +250,7 @@ GameStatus Game::processPlayerMove(int newX, int newY) {
         return status;
     }
 
-    MoveResult moveResult = movePlayer(newX, newY);
+    MoveResult moveResult = moveRobot(playerId, newX, newY);
     if (moveResult == MoveResult::BLOCKED) {
         lastEvent = "You hit the wall!";
         return status;
@@ -257,11 +262,6 @@ GameStatus Game::processPlayerMove(int newX, int newY) {
         visibilitySystem.update(field.getRobotPosition(playerId), getPlayer().getVisibilityRange());
     }
 
-    if (!hasLivingEnemies()) {
-        status = GameStatus::WON;
-        return status;
-    }
-
     return status;
 }
 
@@ -270,13 +270,16 @@ GameStatus Game::finishTurn() {
         throw std::logic_error("Game is already finished");
     }
 
-    processEnemiesTurn();
+    processNpcTurns();
 
     if (status == GameStatus::LOST) {
         return status;
     }
 
     processRobotStatuses();
+    if (status != GameStatus::IN_PROGRESS) {
+        return status;
+    }
 
     spawnEnemies();
 
@@ -293,10 +296,13 @@ GameStatus Game::finishTurn() {
 
 void Game::processRobotStatuses() {
     for (std::size_t id : getRobotIds()) {
-        auto damageSource = getRobot(id).processStatusesAtTurnEnd();
-        if (!getRobot(id).isAlive()) {
-            lastEvent = id == playerId ? "You were destroyed by a status." : "A robot was destroyed by a status.";
+        Robot& robot = getRobot(id);
+        auto damageSource = robot.processStatusesAtTurnEnd();
+        if (robot.isAlive()) {
+            continue;
         }
+
+        lastEvent = id == playerId ? "You were destroyed by a status." : "A robot was destroyed by a status.";
         handleRobotDeath(damageSource, id);
         if (status != GameStatus::IN_PROGRESS) {
             return;
@@ -308,7 +314,7 @@ int Game::getEnemiesRemaining() const {
     int count = 0;
 
     for (const auto& [id, robot] : robots) {
-        if (id != playerId && robot->isAlive()) {
+        if (robot->getTeam() == Team::ENEMY && robot->isAlive()) {
             count++;
         }
     }
@@ -320,8 +326,8 @@ void Game::makeBarrier(int x, int y) {
     field.setWalkable(x, y, false);
 }
 
-void Game::addFactory(int x, int y, int spawnPeriod) {
-    RobotFactory factory(spawnPeriod);
+void Game::addFactory(int x, int y, int spawnPeriod, int enemyRank) {
+    RobotFactory factory(spawnPeriod, enemyRank);
 
     factories.push_back(factory);
     try {
@@ -353,7 +359,7 @@ void Game::spawnEnemies() {
             int spawnX = position[0];
             int spawnY = position[1];
 
-            if (spawnX < 0 || spawnX >= field.getWidth() || spawnY < 0 || spawnY >= field.getHeight()) {
+            if (!field.isInside(spawnX, spawnY)) {
                 continue;
             }
 
@@ -361,7 +367,7 @@ void Game::spawnEnemies() {
                 continue;
             }
 
-            addRobot(spawnX, spawnY, Team::ENEMY);
+            addRobot(spawnX, spawnY, Team::ENEMY, factory.getEnemyRank());
             lastEvent = "Factory spawned an enemy!";
             break;
         }
@@ -373,7 +379,7 @@ Robot& Game::getAbilityCaster(std::size_t robotId) {
 }
 
 const Robot* Game::findRobotAt(int x, int y) const {
-    if (x < 0 || x >= field.getWidth() || y < 0 || y >= field.getHeight()) {
+    if (!field.isInside(x, y)) {
         return nullptr;
     }
 
@@ -383,15 +389,14 @@ const Robot* Game::findRobotAt(int x, int y) const {
         return nullptr;
     }
 
-    return &getRobot(*robotId);
+    return &getRobotById(*robotId);
 }
 
 std::pair<int, int> Game::getRobotPosition(std::size_t robotId) const {
     return field.getRobotPosition(robotId);
 }
 
-bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage,
-                      std::unique_ptr<Status> effect) {
+bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage, std::unique_ptr<Status> effect) {
     if (status != GameStatus::IN_PROGRESS || damage <= 0) {
         return false;
     }
@@ -402,20 +407,22 @@ bool Game::dealDamage(std::size_t sourceId, int targetX, int targetY, int damage
         return false;
     }
 
-    if (findRobotAt(targetX, targetY) == nullptr) {
+    if (!field.isInside(targetX, targetY)) {
+        return false;
+    }
+    auto targetId = field.getRobotAt(targetX, targetY);
+    if (!targetId) {
         return false;
     }
 
-    std::size_t targetId = field.getRobotAt(targetX, targetY).value();
-
-    Robot& target = getRobot(targetId);
+    Robot& target = getRobot(*targetId);
 
     target.takeDamage(damage);
     if (effect) {
         target.addStatus(std::move(effect));
     }
 
-    handleRobotDeath(sourceId, targetId);
+    handleRobotDeath(sourceId, *targetId);
 
     return true;
 }
@@ -566,12 +573,8 @@ void Game::makeCellSlow(int x, int y) {
     field.setMovementCost(x, y, 2);
 }
 
-const Robot& Game::getRobotById(std::size_t robotId) const {
-    return getRobot(robotId);
-}
-
-void Game::generateCellStatuses() {
-    field.generateStatuses();
+void Game::generateCellStatuses(std::optional<int> cellCount) {
+    field.generateStatuses(cellCount);
 }
 
 void Game::addCellStatus(int x, int y, std::unique_ptr<Status> status) {
