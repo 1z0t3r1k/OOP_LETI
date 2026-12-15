@@ -277,9 +277,6 @@ GameStatus Game::finishTurn() {
     }
 
     processRobotStatuses();
-    if (status != GameStatus::IN_PROGRESS) {
-        return status;
-    }
 
     spawnEnemies();
 

@@ -18,7 +18,20 @@
 #include <string>
 #include "GameConstants.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 namespace {
+    void enableConsoleColors() {
+        HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+        DWORD mode;
+        if (GetConsoleMode(output, &mode)) {
+            SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
+
     std::vector<std::unique_ptr<Ability>> createAbilities() {
         std::vector<std::unique_ptr<Ability>> abilities;
         abilities.push_back(std::make_unique<AreaAttack>());
@@ -154,6 +167,7 @@ namespace {
 }
 
 void ConsoleApp::run() {
+    enableConsoleColors();
     std::cout << "Enter map width (" << GameConstants::MIN_FIELD_SIZE << "-" << GameConstants::MAX_FIELD_SIZE << "): ";
     int width = readFieldSize();
 
@@ -181,7 +195,9 @@ void ConsoleApp::run() {
     // game.addRobot(width - 1, height - 1, teamEnemy);
 
     // Союзники
-    game.addRobot(1, 3, teamFriend);
+    game.addRobot(1, 3, teamEnemy);
+    game.addRobot(5, 3, teamEnemy);
+    game.addRobot(7, 3, teamEnemy);
 
     // Стены
     game.makeBarrier(2, 1);
@@ -199,7 +215,7 @@ void ConsoleApp::run() {
     while (isRunning) {
         std::cout << "\x1b[2J\x1b[H";
         std::cout << renderer.render(game);
-        std::cout << "\nWASD - Move | SPACE - End turn | I - Inventory | Q - Quit\n";
+        std::cout << "\nWASD - Move | SPACE - End turn | I - Inventory | V - View | Q - Quit\n";
         const Robot& player = game.getPlayer();
         for (std::size_t i = 0; i < player.getAbilityCount() && i < 9; ++i) {
             const Ability& ability = player.getAbility(i);
@@ -212,6 +228,10 @@ void ConsoleApp::run() {
 
         if (command == 'q') {
             return;
+        }
+        if (command == 'v') {
+            renderer.nextMode();
+            continue;
         }
 
         GameStatus gameStatus = GameStatus::IN_PROGRESS;

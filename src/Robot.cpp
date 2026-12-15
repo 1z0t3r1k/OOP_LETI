@@ -66,8 +66,7 @@ void Robot::heal(int amount) {
         return;
     }
 
-    health = static_cast<int>(std::clamp(static_cast<long long>(health) + amount, 0LL,
-                                        static_cast<long long>(maxHealth)));
+    health = std::clamp(health + amount, 0, maxHealth);
 }
 
 void Robot::interactWith(Robot& target) {

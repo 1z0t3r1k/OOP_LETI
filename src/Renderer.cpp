@@ -5,6 +5,82 @@
 
 #include "Renderer.h"
 
+void Renderer::nextMode() {
+    switch (mode) {
+        case DisplayMode::STANDARD:
+            mode = DisplayMode::ENEMIES;
+            break;
+        case DisplayMode::ENEMIES:
+            mode = DisplayMode::WALLS;
+            break;
+        case DisplayMode::WALLS:
+            mode = DisplayMode::STATUSES;
+            break;
+        case DisplayMode::STATUSES:
+            mode = DisplayMode::STANDARD;
+            break;
+    }
+}
+
+const char* Renderer::getModeName() const {
+    switch (mode) {
+        case DisplayMode::STANDARD:
+            return "Standard";
+        case DisplayMode::ENEMIES:
+            return "Enemies (red)";
+        case DisplayMode::WALLS:
+            return "Walls (yellow)";
+        case DisplayMode::STATUSES:
+            return "Status cells (cyan)";
+    }
+    return "Unknown";
+}
+
+std::string Renderer::renderCell(const Game& game, int x, int y) const {
+    const GameField& field = game.getField();
+    bool visible = game.isVisible(x, y);
+    char symbol = '?';
+
+    if (!visible) {
+        if (game.isDiscovered(x, y)) {
+            if (game.isFactoryAt(x, y)) {
+                symbol = 'F';
+            } else if (!field.isWalkable(x, y)) {
+                symbol = '#';
+            } else if (field.getMovementCost(x, y) > 1) {
+                symbol = '~';
+            }
+        }
+    } else if (game.isFactoryAt(x, y)) {
+        symbol = 'F';
+    } else if (!field.isWalkable(x, y)) {
+        symbol = '#';
+    } else {
+        auto robotId = field.getRobotAt(x, y);
+        if (robotId.has_value()) {
+            bool playerTeam = *robotId == game.getPlayerId() ||
+                              game.getRobotById(*robotId).getTeam() == Team::PLAYER;
+            symbol = playerTeam ? 'P' : 'E';
+        } else if (field.getCellStatusCount(x, y) > 0) {
+            symbol = '*';
+        } else {
+            symbol = field.getMovementCost(x, y) > 1 ? '~' : '.';
+        }
+    }
+
+    std::string cell(1, symbol);
+    if (mode == DisplayMode::ENEMIES && symbol == 'E') {
+        return "\x1b[91m" + cell + "\x1b[0m";
+    }
+    if (mode == DisplayMode::WALLS && (symbol == '#' || symbol == 'F')) {
+        return "\x1b[93m" + cell + "\x1b[0m";
+    }
+    if (mode == DisplayMode::STATUSES && visible && field.getCellStatusCount(x, y) > 0) {
+        return "\x1b[96m" + cell + "\x1b[0m";
+    }
+    return cell;
+}
+
 std::string Renderer::makeBar(int current, int maximum) const {
     const int barWidth = 10;
 
@@ -21,7 +97,8 @@ std::string Renderer::render(const Game &game) const {
 
     result += "\n";
     result += "========== Robot Arena ==========\n";
-    result += " TURN: " + std::to_string(game.getTurn()) + "\n\n";
+    result += " TURN: " + std::to_string(game.getTurn()) + "\n";
+    result += " VIEW: " + std::string(getModeName()) + "\n\n";
 
     result += "+";
     result.append(field.getWidth(), '-');
@@ -31,43 +108,7 @@ std::string Renderer::render(const Game &game) const {
         result += "|";
 
         for (int x = 0; x < field.getWidth(); x++) {
-            if (!game.isVisible(x, y)) {
-                if (game.isDiscovered(x, y) && game.isFactoryAt(x, y)) {
-                    result += 'F';
-                } else if (game.isDiscovered(x, y) && !field.isWalkable(x, y)) {
-                    result += '#';
-                } else if (game.isDiscovered(x, y) && field.getMovementCost(x, y) > 1) {
-                    result += '~';
-                } else {
-                    result += '?';
-                }
-
-                continue;
-            }
-
-            if (game.isFactoryAt(x, y)) {
-                result += 'F';
-                continue;
-            }
-            if (!field.isWalkable(x, y)) {
-                result += '#';
-                continue;
-            }
-
-            auto robotId = field.getRobotAt(x, y);
-
-            if (!robotId.has_value()) {
-                if (field.getCellStatusCount(x, y) > 0) {
-                    result += '*';
-                } else {
-                    result += field.getMovementCost(x, y) > 1 ? '~' : '.';
-                }
-            } else if (robotId.value() == game.getPlayerId() ||
-                       game.getRobotById(robotId.value()).getTeam() == Team::PLAYER) {
-                result += 'P';
-            } else {
-                result += 'E';
-            }
+            result += renderCell(game, x, y);
         }
 
         result += "|\n";

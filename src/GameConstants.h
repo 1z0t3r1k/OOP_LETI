@@ -43,6 +43,7 @@ namespace GameConstants {
     constexpr int RANGED_ATTACK_RANGE = 3;
     constexpr int RANGED_ATTACK_ENERGY_COST = 15;
     constexpr int RANGED_ATTACK_UPGRADE_DAMAGE = 10;
+
     constexpr int RANGED_ATTACK_BURNING_DURATION = 3;
 
     // Area Attack
@@ -63,7 +64,6 @@ namespace GameConstants {
     constexpr int CELL_SHIELD_STRENGTH = 20;
     constexpr int CELL_NO_STATUS_CHANCE = 70;
     constexpr int CELL_ONE_STATUS_CHANCE = 25;
-
     // Inventory
     constexpr int ITEM_HEAL_AMOUNT = 30;
     constexpr int ITEM_ENERGY_AMOUNT = 20;

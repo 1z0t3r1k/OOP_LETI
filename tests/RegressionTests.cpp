@@ -39,6 +39,22 @@ namespace {
         return nullptr;
     }
 
+    std::string renderedBoard(std::string screen, int width) {
+        std::size_t position = screen.find("\x1b[");
+        while (position != std::string::npos) {
+            std::size_t end = screen.find('m', position);
+            check(end != std::string::npos, "Unterminated color sequence");
+            screen.erase(position, end - position + 1);
+            position = screen.find("\x1b[", position);
+        }
+        std::string border = "+" + std::string(width, '-') + "+\n";
+        std::size_t begin = screen.find(border);
+        check(begin != std::string::npos, "Missing board border");
+        std::size_t end = screen.find(border, begin + border.size());
+        check(end != std::string::npos, "Missing closing board border");
+        return screen.substr(begin, end + border.size() - begin);
+    }
+
     template<class E, class F>
     void expectThrow(F action) {
         try { action(); }
@@ -963,6 +979,99 @@ namespace {
         check(npc.usePlayerAbility(0, 2, 1) && npc.getPlayer().getInventory().getItemCount() == 1,
               "Player could not collect the item left by an enemy");
     }
+
+    void displayModes() {
+        Game game(10, 10);
+        game.addRobot(2, 1, Team::ENEMY);
+        game.addRobot(1, 2, Team::PLAYER);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.makeBarrier(0, 1);
+        game.addFactory(3, 0, 3);
+        game.addCellStatus(0, 2, std::make_unique<Shield>(20));
+        game.addCellStatus(1, 1, std::make_unique<Shield>(20));
+        game.addCellStatus(1, 2, std::make_unique<Overload>());
+        game.addCellStatus(2, 1, std::make_unique<Burning>(3));
+        game.addCellStatus(9, 8, std::make_unique<Burning>(3));
+
+        Renderer renderer;
+        std::string standard = renderer.render(game);
+        std::string board = renderedBoard(standard, 10);
+        check(renderer.getMode() == DisplayMode::STANDARD && standard.find('\x1b') == std::string::npos,
+              "Standard mode must start without color sequences");
+
+        renderer.nextMode();
+        std::string enemies = renderer.render(game);
+        check(renderer.getMode() == DisplayMode::ENEMIES &&
+              enemies.find("\x1b[91mE\x1b[0m") != std::string::npos &&
+              enemies.find("\x1b[91mP") == std::string::npos, "Enemy highlighting or ally classification");
+        check(enemies.find("\x1b[93m") == std::string::npos &&
+              enemies.find("\x1b[96m") == std::string::npos, "Enemy mode highlighted other cell types");
+        check(renderedBoard(enemies, 10) == board, "Enemy mode changed the board symbols");
+
+        renderer.nextMode();
+        std::string walls = renderer.render(game);
+        check(renderer.getMode() == DisplayMode::WALLS &&
+              walls.find("\x1b[93m#\x1b[0m") != std::string::npos &&
+              walls.find("\x1b[93mF\x1b[0m") != std::string::npos, "Walls or factory highlighting");
+        check(walls.find("\x1b[91m") == std::string::npos &&
+              walls.find("\x1b[96m") == std::string::npos, "Wall mode highlighted other cell types");
+        check(renderedBoard(walls, 10) == board, "Wall mode changed the board symbols");
+
+        renderer.nextMode();
+        std::string statuses = renderer.render(game);
+        check(renderer.getMode() == DisplayMode::STATUSES &&
+              statuses.find("\x1b[96m*\x1b[0m") != std::string::npos &&
+              statuses.find("\x1b[96mP\x1b[0m") != std::string::npos &&
+              statuses.find("\x1b[96mE\x1b[0m") != std::string::npos, "Status highlighting on empty and occupied cells");
+        check(statuses.find("\x1b[91m") == std::string::npos &&
+              statuses.find("\x1b[93m") == std::string::npos, "Status mode highlighted other cell types");
+        check(renderedBoard(statuses, 10) == board, "Status mode changed the board symbols");
+
+        renderer.nextMode();
+        check(renderer.getMode() == DisplayMode::STANDARD && renderer.render(game) == standard,
+              "Display cycle did not return to the original view");
+        check(game.getTurn() == 1 && game.getMovementPointsLeft() == GameConstants::PLAYER_SPEED &&
+              game.getPlayer().getEnergy() == GameConstants::PLAYER_ENERGY &&
+              game.getPlayer().getHealth() == GameConstants::PLAYER_HEALTH &&
+              game.getPlayer().getStatusCount() == 0 &&
+              game.getField().getRobotPosition(0) == std::pair<int, int>{1, 1} &&
+              game.getField().getCellStatusCount(1, 1) == 1, "Rendering mutated game state or applied cell effects");
+    }
+
+    void displayVisibilityAndCellChanges() {
+        Game game(10, 10);
+        game.makeBarrier(0, 1);
+        game.makeBarrier(9, 8);
+        game.addFactory(0, 3, 3);
+        game.addRobot(9, 9, Team::ENEMY);
+        game.addCellStatus(0, 2, std::make_unique<Shield>(20));
+        game.addCellStatus(9, 7, std::make_unique<Burning>(3));
+        check(game.isDiscovered(0, 1) && game.isDiscovered(1, 3), "Remembered terrain setup");
+        check(static_cast<AbilityWorld&>(game).teleportRobot(0, 6, 6), "Viewpoint change setup");
+
+        Renderer renderer;
+        renderer.nextMode();
+        std::string enemies = renderer.render(game);
+        check(enemies.find("\x1b[91m") == std::string::npos, "Enemy mode revealed an enemy outside visibility");
+        renderer.nextMode();
+        std::string walls = renderer.render(game);
+        check(walls.find("\x1b[93m#\x1b[0m") != std::string::npos &&
+              walls.find("\x1b[93mF\x1b[0m") != std::string::npos, "Forgot discovered wall/factory");
+        std::string board = renderedBoard(walls, 10);
+        check(std::count(board.begin(), board.end(), '#') == 1 && !game.isDiscovered(9, 8),
+              "Wall mode revealed undiscovered terrain");
+        renderer.nextMode();
+        check(renderer.render(game).find("\x1b[96m") == std::string::npos &&
+              game.getField().getCellStatusCount(0, 2) == 1, "Status mode revealed hidden cell effects");
+
+        Game consumed(10, 10);
+        consumed.addCellStatus(1, 2, std::make_unique<Shield>(20));
+        check(renderer.render(consumed).find("\x1b[96m*\x1b[0m") != std::string::npos,
+              "Initial status cell was not highlighted");
+        check(static_cast<AbilityWorld&>(consumed).teleportRobot(0, 1, 2), "Cell consumption setup");
+        check(renderer.render(consumed).find("\x1b[96m") == std::string::npos &&
+              consumed.getPlayer().getStatusCount() == 1, "Consumed cell remained highlighted or active shield was lost");
+    }
 }
 
 int main() {
@@ -992,6 +1101,8 @@ int main() {
         {"item limits, status restrictions, attack duration and rank", itemLimitsAndAttackDuration},
         {"pickup status, player identity, NPCs and mixed cells", itemPickupOnlyForPlayer},
         {"inventory through movement, teleport, enemy movement and turns", inventoryGameEntryPoints},
+        {"four display modes, colors, symbols and read-only rendering", displayModes},
+        {"display modes preserve fog, discovered terrain and cell updates", displayVisibilityAndCellChanges},
         {"numeric limits and rank rules", numericLimitsAndExperience}
     };
     for (const auto& [name, run] : tests) {
