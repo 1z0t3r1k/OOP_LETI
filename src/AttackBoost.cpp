@@ -2,7 +2,9 @@
 
 #include <stdexcept>
 
-AttackBoost::AttackBoost(int bonus, int duration) : bonus(bonus), turnsLeft(duration) {
+AttackBoost::AttackBoost(int bonus, int duration)
+    : bonus(bonus),
+      turnsLeft(duration) {
     if (bonus <= 0 || duration <= 0) {
         throw std::invalid_argument("Attack bonus and duration must be positive");
     }

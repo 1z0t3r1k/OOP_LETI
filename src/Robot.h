@@ -11,6 +11,8 @@ enum class Team { PLAYER, ENEMY };
 
 class Robot {
 private:
+    friend class GameSave;
+
     int health;
     int maxHealth;
     int attack;
@@ -29,8 +31,7 @@ private:
     void removeExpiredStatuses();
 
 public:
-    Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team,
-          bool withInventory = false);
+    Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team, bool withInventory = false);
 
     void takeDamage(int damage);
     void heal(int amount);
@@ -38,6 +39,7 @@ public:
     void gainExperience(int amount);
     void restoreEnergy(int amount);
     bool spendEnergy(int amount);
+    void resetForNextLevel();
     bool isAlive() const;
 
     void addAbility(std::unique_ptr<Ability> ability);
@@ -51,8 +53,6 @@ public:
     std::optional<std::size_t> processStatusesAtTurnEnd();
     std::size_t getStatusCount() const { return statuses.size(); }
     const Status& getStatus(std::size_t index) const { return *statuses.at(index); }
-
-
 
     int getHealth() const { return health; }
     int getMaxHealth() const { return maxHealth; }

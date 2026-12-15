@@ -6,11 +6,9 @@
 #include "GameConstants.h"
 
 #include <algorithm>
-#include <limits>
 #include <stdexcept>
 
-Robot::Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team,
-             bool withInventory)
+Robot::Robot(int maxHealth, int attack, int maxEnergy, int experienceToNextRank, Team team, bool withInventory)
     : health(maxHealth),
       maxHealth(maxHealth),
       attack(attack),
@@ -66,7 +64,7 @@ void Robot::heal(int amount) {
         return;
     }
 
-    health = std::clamp(health + amount, 0, maxHealth);
+    health += std::min(amount, maxHealth - health);
 }
 
 void Robot::interactWith(Robot& target) {
@@ -84,7 +82,6 @@ void Robot::gainExperience(int amount) {
 
     const int newExperience = experience + amount;
     const int gainedRanks = newExperience / experienceToNextRank;
-    const int maximum = std::numeric_limits<int>::max();
 
     rank += gainedRanks;
     maxHealth += gainedRanks * GameConstants::HEALTH_PER_RANK;
@@ -94,6 +91,11 @@ void Robot::gainExperience(int amount) {
         health = maxHealth;
     }
     experience = newExperience % experienceToNextRank;
+}
+
+void Robot::resetForNextLevel() {
+    energy = 0;
+    statuses.clear();
 }
 
 bool Robot::isAlive() const {
@@ -109,8 +111,7 @@ void Robot::restoreEnergy(int amount) {
         return;
     }
 
-    energy = static_cast<int>(std::clamp(static_cast<long long>(energy) + amount, 0LL,
-                                        static_cast<long long>(maxEnergy)));
+    energy += std::min(amount, maxEnergy - energy);
 }
 
 void Robot::addAbility(std::unique_ptr<Ability> ability) {
@@ -221,15 +222,7 @@ std::optional<std::size_t> Robot::processStatusesAtTurnEnd() {
 }
 
 void Robot::removeExpiredStatuses() {
-    std::size_t index = 0;
-
-    while (index < statuses.size()) {
-        if (statuses[index]->isExpired()) {
-            statuses.erase(statuses.begin() + index);
-        } else {
-            ++index;
-        }
-    }
+    std::erase_if(statuses, [](const auto& status) { return status->isExpired(); });
 }
 
 int Robot::getAttackBonus() const {

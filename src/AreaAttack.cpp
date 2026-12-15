@@ -28,8 +28,7 @@ bool AreaAttack::apply(AbilityContext& context, int, int) {
             if (distance == 0 || distance > range) {
                 continue;
             }
-            if (context.dealDamage(x + dx, y + dy, GameConstants::AREA_ATTACK_DAMAGE,
-                                   std::make_unique<Overload>())) {
+            if (context.dealDamage(x + dx, y + dy, GameConstants::AREA_ATTACK_DAMAGE, std::make_unique<Overload>())) {
                 hit = true;
             }
         }

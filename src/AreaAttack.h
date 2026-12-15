@@ -4,6 +4,8 @@
 
 class AreaAttack : public Ability {
 private:
+    friend class GameSave;
+
     int range;
 
 public:

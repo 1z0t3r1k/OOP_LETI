@@ -2,7 +2,6 @@
 // Created by user on 05.11.2026.
 //
 
-
 #ifndef LB2_ABILITYCONTEXT_H
 #define LB2_ABILITYCONTEXT_H
 

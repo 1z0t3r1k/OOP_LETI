@@ -3,7 +3,7 @@ project(lb1)
 
 set(CMAKE_CXX_STANDARD 20)
 
-add_executable(lb1 src/main.cpp
+set(ARENA_SOURCES
         src/Robot.cpp
         src/Robot.h
         src/GameField.cpp
@@ -12,16 +12,29 @@ add_executable(lb1 src/main.cpp
         src/Cell.h
         src/Game.cpp
         src/Game.h
+        src/GameSave.cpp
+        src/GameSave.h
+        src/SavedGame.h
+        src/Campaign.h
+        src/FixedLevels.cpp
+        src/FixedLevels.h
+        src/RandomLevels.h
         src/PathFinder.cpp
         src/PathFinder.h
         src/Renderer.cpp
         src/Renderer.h
-        src/ConsoleApp.cpp
-        src/ConsoleApp.h
+        src/CellStyle.h
+        src/FilePalette.cpp
+        src/FilePalette.h
+        src/StandardPalette.cpp
+        src/StandardPalette.h
+        src/Command.h
+        src/ConsoleInput.cpp
+        src/ConsoleInput.h
         src/GameConstants.h
         src/RobotFactory.cpp
         src/RobotFactory.h
-        VisibilitySystem.cpp
+        src/VisibilitySystem.cpp
         src/VisibilitySystem.h
         src/RobotPlacement.h
         src/Ability.cpp
@@ -64,38 +77,17 @@ add_executable(lb1 src/main.cpp
         src/AttackBoost.h
 )
 
+add_executable(lb1 src/main.cpp src/ConsoleApp.cpp src/ConsoleApp.h ${ARENA_SOURCES})
+
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:lb1>/levels.txt" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/levels.txt")
+
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:lb1>/controls.txt" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/controls.txt")
+
+file(GENERATE OUTPUT "$<TARGET_FILE_DIR:lb1>/display.txt" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/display.txt")
+
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(robot_arena_tests
-        tests/RegressionTests.cpp
-        src/Robot.cpp
-        src/GameField.cpp
-        src/Cell.cpp
-        src/Game.cpp
-        src/PathFinder.cpp
-        src/RobotFactory.cpp
-        src/Renderer.cpp
-        VisibilitySystem.cpp
-        src/Ability.cpp
-        src/AbilityContext.cpp
-        src/AbilityWorld.cpp
-        src/Heal.cpp
-        src/RangedAttack.cpp
-        src/AreaAttack.cpp
-        src/Teleport.cpp
-        src/Status.cpp
-        src/Slow.cpp
-        src/Overload.cpp
-        src/Burning.cpp
-        src/Shield.cpp
-        src/Item.cpp
-        src/HealthItem.cpp
-        src/EnergyItem.cpp
-        src/AttackItem.cpp
-        src/Inventory.cpp
-        src/ItemPickup.cpp
-        src/AttackBoost.cpp
-    )
+    add_executable(robot_arena_tests tests/RegressionTests.cpp ${ARENA_SOURCES})
     target_include_directories(robot_arena_tests PRIVATE src)
     add_test(NAME robot_arena_regressions COMMAND robot_arena_tests)
 endif()

@@ -215,12 +215,13 @@ bool GameField::teleportRobot(std::size_t robotId, int x, int y) {
     throw std::out_of_range("Robot is not placed");
 }
 
-void GameField::generateStatuses() {
+void GameField::generateStatuses(std::optional<int> cellCount) {
     static std::mt19937 generator(std::random_device{}());
     std::uniform_int_distribution<int> chance(0, 99);
     std::uniform_int_distribution<int> statusChoice(0, 4);
     std::uniform_int_distribution<int> itemChoice(0, 2);
 
+    std::vector<Cell*> freeCells;
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             Cell& cell = cells[y][x];
@@ -228,32 +229,41 @@ void GameField::generateStatuses() {
             if (!cell.isWalkable() || getRobotAt(x, y).has_value()) {
                 continue;
             }
-            int roll = chance(generator);
-            int count = 0;
-            if (roll >= GameConstants::CELL_NO_STATUS_CHANCE + GameConstants::CELL_ONE_STATUS_CHANCE) {
-                count = 2;
-            } else if (roll >= GameConstants::CELL_NO_STATUS_CHANCE) {
-                count = 1;
-            }
+            freeCells.push_back(&cell);
+        }
+    }
 
-            for (int i = 0; i < count; ++i) {
-                switch (statusChoice(generator)) {
-                    case 0:
-                        cell.addStatus(std::make_unique<Slow>());
-                        break;
-                    case 1:
-                        cell.addStatus(std::make_unique<Overload>());
-                        break;
-                    case 2:
-                        cell.addStatus(std::make_unique<Burning>(GameConstants::CELL_BURNING_DURATION));
-                        break;
-                    case 3:
-                        cell.addStatus(std::make_unique<Shield>(GameConstants::CELL_SHIELD_STRENGTH));
-                        break;
-                    case 4:
-                        cell.addStatus(std::make_unique<ItemPickup>(static_cast<ItemType>(itemChoice(generator))));
-                        break;
-                }
+    if (cellCount) {
+        std::shuffle(freeCells.begin(), freeCells.end(), generator);
+        freeCells.resize(std::clamp(*cellCount, 0, static_cast<int>(freeCells.size())));
+    }
+
+    for (Cell* cell : freeCells) {
+        int roll = chance(generator);
+        int count = 0;
+        if (roll >= GameConstants::CELL_NO_STATUS_CHANCE + GameConstants::CELL_ONE_STATUS_CHANCE) {
+            count = 2;
+        } else if (cellCount || roll >= GameConstants::CELL_NO_STATUS_CHANCE) {
+            count = 1;
+        }
+
+        for (int i = 0; i < count; ++i) {
+            switch (statusChoice(generator)) {
+                case 0:
+                    cell->addStatus(std::make_unique<Slow>());
+                    break;
+                case 1:
+                    cell->addStatus(std::make_unique<Overload>());
+                    break;
+                case 2:
+                    cell->addStatus(std::make_unique<Burning>(GameConstants::CELL_BURNING_DURATION));
+                    break;
+                case 3:
+                    cell->addStatus(std::make_unique<Shield>(GameConstants::CELL_SHIELD_STRENGTH));
+                    break;
+                case 4:
+                    cell->addStatus(std::make_unique<ItemPickup>(static_cast<ItemType>(itemChoice(generator))));
+                    break;
             }
         }
     }
@@ -271,6 +281,13 @@ std::size_t GameField::getCellStatusCount(int x, int y) const {
         throw std::out_of_range("Position is outside the field");
     }
     return cells[y][x].getStatusCount();
+}
+
+const Status& GameField::getCellStatus(int x, int y, std::size_t index) const {
+    if (!isInside(x, y)) {
+        throw std::out_of_range("Position is outside the field");
+    }
+    return cells[y][x].getStatus(index);
 }
 
 void GameField::applyCellStatuses(Robot& robot, int x, int y) {
